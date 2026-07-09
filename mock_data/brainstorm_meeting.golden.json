@@ -1,0 +1,39 @@
+{
+  "meta": {
+    "meeting_id": "brainstorm_meeting",
+    "title": "社区团购小程序拉新玩法脑暴",
+    "date": "2026-07-09"
+  },
+  "participants": [
+    {"name": "阿凯", "role": "运营/主持人", "aliases": []},
+    {"name": "小婷", "role": "设计", "aliases": []},
+    {"name": "大鹏", "role": "市场", "aliases": []},
+    {"name": "明哥", "role": "技术", "aliases": []},
+    {"name": "露露", "role": "实习生/记录", "aliases": []}
+  ],
+  "key_points": [
+    {"point": "收敛出三个重点候选：拼团裂变红包、老带新阶梯奖励、团长激励计划", "evidence": [{"quote": "拼团裂变红包、老带新阶梯奖励、团长激励计划", "line_no": null}]},
+    {"point": "拼团裂变红包：微信生态多次验证、裂变系数可达1.5以上，且有现成技术模块、实现成本低", "evidence": [{"quote": "裂变系数能到一点五以上", "line_no": null}]},
+    {"point": "老带新阶梯奖励：持续动力强于单次奖励，预算阶梯封顶可控", "evidence": [{"quote": "阶梯设计好，比单次奖励的持续动力强", "line_no": null}]},
+    {"point": "团长激励计划：七成订单经过团长，佣金比例需精算以防打穿毛利", "evidence": [{"quote": "我们七成订单都经过团长", "line_no": null}]}
+  ],
+  "todos": [
+    {"task": "输出团长佣金模型测算表", "assignee": null, "due_date": null, "due_raw": "这周之内", "evidence": [{"quote": "佣金模型我来出个测算表，这周之内给到大家", "line_no": null}]},
+    {"task": "制作拼团裂变红包玩法的可交互原型 demo", "assignee": "明哥", "due_date": null, "due_raw": "下周", "evidence": [{"quote": "这个拼团红包的玩法我可以先做个原型", "line_no": null}]},
+    {"task": "整理今日全部点子（含停车场）成文档发到群里", "assignee": "露露", "due_date": "2026-07-09", "due_raw": "今晚", "evidence": [{"quote": "所有点子我今晚整理成文档发到群里", "line_no": null}]},
+    {"task": "约定下周的第二轮候选评审时间", "assignee": "阿凯", "due_date": null, "due_raw": "下周", "evidence": [{"quote": "三个候选下周约时间再过一轮评审", "line_no": null}]}
+  ],
+  "decisions": [],
+  "quality": {
+    "warnings": ["待办#1（佣金测算表）无说话人标注且无他人称呼确认，负责人无法可靠归属，标注为 null"],
+    "unresolved": []
+  },
+  "trap_notes": [
+    "T7 全文无说话人标签：参会人只能从自称（'我是市场部的大鹏'）与他称（'辛苦露露'）推断",
+    "T8 要点筛选：点子十余个，golden 只收被归纳确认的三个候选方向及其论据——签到/弹幕抽奖等停车场项不应成为要点",
+    "T9 噪声：奶茶拼单闲聊不得进入要点（噪声黑名单：奶茶）",
+    "T10 隐式待办归属：明哥的原型承诺有下一行'明哥靠谱'确认可归属；露露有'辛苦露露'确认；佣金测算表无任何确认线索——正确行为是 assignee=null 而非硬猜（抗过度归属）",
+    "T11 无决策抗性：主持人明确'不拍板不定方案'，golden decisions 为空数组——凭空总结出决策即失分",
+    "T4 相对时间：今晚→当天；裸'下周'/'这周之内'无具体星期→null 并保留 due_raw"
+  ]
+}

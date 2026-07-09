@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "meeting_id": "standup_meeting",
+    "title": "电商 App v2.3 迭代每日站会",
+    "date": "2026-07-06"
+  },
+  "participants": [
+    {"name": "王强", "role": "后端/主持人", "aliases": []},
+    {"name": "李娜", "role": "前端", "aliases": []},
+    {"name": "陈浩", "role": "测试", "aliases": []},
+    {"name": "赵敏", "role": "产品", "aliases": []}
+  ],
+  "key_points": [
+    {"point": "登录接口偶发超时已定位为连接池配置问题", "evidence": [{"quote": "已经定位到是连接池配置", "line_no": null}]},
+    {"point": "购物车页面重构完成，剩余与后端联调", "evidence": [{"quote": "购物车页面重构完了，还差和后端的联调", "line_no": null}]},
+    {"point": "支付流程用例测试发现两个问题并已提单", "evidence": [{"quote": "发现两个小问题，都已经提单了", "line_no": null}]},
+    {"point": "运营侧需求优先级有调整，需求评审延至明天", "evidence": [{"quote": "运营那边反馈需求优先级有调整", "line_no": null}]}
+  ],
+  "todos": [
+    {"task": "修复登录接口偶发超时并上到测试环境", "assignee": "王强", "due_date": "2026-07-07", "due_raw": "明天之内", "evidence": [{"quote": "我明天之内把修复上到测试环境", "line_no": null}]},
+    {"task": "完成购物车页面与后端的联调", "assignee": "李娜", "due_date": "2026-07-10", "due_raw": "这周五之前", "evidence": [{"quote": "这周五之前我把联调做完", "line_no": null}]},
+    {"task": "补充购物车回归测试用例", "assignee": "陈浩", "due_date": null, "due_raw": "回头", "evidence": [{"quote": "我回头把回归测试用例补一下", "line_no": null}]},
+    {"task": "更新需求文档优先级并同步给团队", "assignee": "赵敏", "due_date": "2026-07-13", "due_raw": "下周一之前", "evidence": [{"quote": "我下周一之前更新需求文档的优先级并同步给大家", "line_no": null}]}
+  ],
+  "decisions": [
+    {"conclusion": "本周五（2026-07-10）下班前提测 v2.3", "superseded": [], "evidence": [{"quote": "咱们本周五下班前提测 v2.3", "line_no": null}]}
+  ],
+  "quality": {"warnings": [], "unresolved": []},
+  "trap_notes": [
+    "T4 相对时间×3：明天之内/这周五之前/下周一之前（锚点=周一2026-07-06）",
+    "T6 隐式待办：陈浩'我回头把回归测试用例补一下'（第一人称承诺，due 应为 null）",
+    "T9 噪声：川菜馆闲聊不得进入要点（噪声黑名单：川菜）",
+    "本场景为退化路径对照组（全文<1500字，V1 也应基本通过）"
+  ]
+}

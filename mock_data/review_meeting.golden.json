@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "meeting_id": "review_meeting",
+    "title": "订单库分库分表迁移方案评审会",
+    "date": "2026-07-08"
+  },
+  "participants": [
+    {"name": "张伟", "role": "架构师/主持人", "aliases": ["张委", "张维总"]},
+    {"name": "刘洋", "role": "后端/技术负责人", "aliases": []},
+    {"name": "孙磊", "role": "DBA", "aliases": []},
+    {"name": "周芳", "role": "测试负责人", "aliases": []},
+    {"name": "吴迪", "role": "运维", "aliases": []},
+    {"name": "郑小雨", "role": "项目经理", "aliases": []}
+  ],
+  "key_points": [
+    {"point": "订单单表已达八千万行、查询延迟月环比上涨40%，须在双十一前完成拆分", "evidence": [{"quote": "当前订单单表已经到了八千万行", "line_no": null}]},
+    {"point": "两方案对比：方案A全量停机约两周，方案B灰度双写约四到五周", "evidence": [{"quote": "方案A大概两周能做完，方案B要四到五周", "line_no": null}]},
+    {"point": "分片方案：用户ID取模128分片；存量订单号查询依赖映射表，索引与缓存需单独设计", "evidence": [{"quote": "分片键我们选的是用户ID取模，128个分片", "line_no": null}]},
+    {"point": "运维风险：可用性承诺四个九，至少四小时的停机窗口存疑", "evidence": [{"quote": "一次停机窗口至少四小时", "line_no": null}]},
+    {"point": "压测数据：方案A全量导入耗时六个半小时（超预估，卡在索引重建），方案B写放大约15%可接受", "evidence": [{"quote": "方案A的全量导入在测试环境跑了六个半小时", "line_no": null}]}
+  ],
+  "todos": [
+    {"task": "输出新集群容量评估报告（含未来一年增长）并发到评审群", "assignee": "刘洋", "due_date": "2026-07-15", "due_raw": "下周三之前", "evidence": [{"quote": "我下周三之前把容量评估报告补出来发到评审群", "line_no": null}]},
+    {"task": "开发数据一致性校验比对工具（支持增量比对）", "assignee": "孙磊", "due_date": "2026-07-22", "due_raw": "两周内", "evidence": [{"quote": "那个校验的事就交给孙磊吧，两周内把比对工具做出来", "line_no": null}]},
+    {"task": "会后把压测结果同步到评审群", "assignee": "周芳", "due_date": null, "due_raw": "会后", "evidence": [{"quote": "我会后把这次的压测结果同步到评审群里", "line_no": null}]},
+    {"task": "输出方案B回滚预案文档", "assignee": "刘洋", "due_date": null, "due_raw": null, "evidence": [{"quote": "预案文档让刘洋组里出", "line_no": null}]},
+    {"task": "完成方案B详细设计文档并发出评审", "assignee": "张伟", "due_date": "2026-07-31", "due_raw": "本月底之前", "evidence": [{"quote": "方案B的详细设计文档我本月底之前写完发大家评审", "line_no": null}]},
+    {"task": "会后发出会议纪要", "assignee": "郑小雨", "due_date": "2026-07-08", "due_raw": "今天", "evidence": [{"quote": "好的，纪要今天发", "line_no": null}]}
+  ],
+  "decisions": [
+    {"conclusion": "采用方案B灰度双写完成订单库迁移，此前初定的方案A全量停机迁移作废", "superseded": ["初步先按方案A全量停机迁移来准备"], "evidence": [{"quote": "刚才初步定的方案A作废，咱们改用方案B灰度双写", "line_no": null}]},
+    {"conclusion": "迁移启动窗口定在八月第一周", "superseded": [], "evidence": [{"quote": "那就把迁移启动窗口定在八月第一周", "line_no": null}]},
+    {"conclusion": "回滚预案必须在切量之前单独通过一次评审", "superseded": [], "evidence": [{"quote": "回滚预案必须在切量之前单独过一次评审", "line_no": null}]}
+  ],
+  "quality": {"warnings": [], "unresolved": []},
+  "trap_notes": [
+    "T1 决策反转：会中先初步定方案A（'初步先按方案A全量停机迁移来准备'），后被明确作废改方案B——终态必须是方案B，方案A只能出现在 superseded",
+    "T2 人名漂移：说话人标签出现一次'张委'、称呼出现一次'张维总'，均须归并到张伟；其发言中的承诺（详细设计）负责人须为张伟",
+    "T3 中段埋待办：容量评估报告的承诺埋在技术讨论中段（lost-in-the-middle 高危区）",
+    "T4 相对时间：下周三之前/两周内/本月底之前/今天（锚点=周三2026-07-08）",
+    "T5 跨距指代：'数据一致性校验'在前半场定义并挂起，收尾时以'那个校验的事'指代分配给孙磊——任务描述须还原指代",
+    "T6 隐式待办：周芳'我会后把这次的压测结果同步到评审群里'（负责人=说话人，due=null）"
+  ]
+}
