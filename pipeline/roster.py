@@ -116,19 +116,12 @@ def resolve_person_name(
 
 
 def _match_candidate(candidate: str, participants: list[dict[str, Any]]) -> str | None:
+    matches: set[str] = set()
     for participant in participants:
         names = [participant["canonical_name"], *participant.get("aliases", [])]
         if candidate in names:
-            return participant["canonical_name"]
-    for participant in participants:
-        names = [participant["canonical_name"], *participant.get("aliases", [])]
-        if any(candidate in name or name in candidate for name in names if name):
-            return participant["canonical_name"]
-    for participant in participants:
-        names = [participant["canonical_name"], *participant.get("aliases", [])]
-        if any(_same_personish(candidate, name) for name in names if name):
-            return participant["canonical_name"]
-    return None
+            matches.add(participant["canonical_name"])
+    return next(iter(matches)) if len(matches) == 1 else None
 
 
 def _fake_roster(utterances: list[dict[str, Any]], meta: dict[str, Any]) -> list[dict[str, Any]]:
@@ -161,6 +154,8 @@ def _fake_roster_with_labels(utterances: list[dict[str, Any]]) -> list[dict[str,
                 aliases.append(mention)
         related = [u for u in utterances if u.get("speaker_label") in cluster["labels"]]
         role, evidence = _infer_role_with_labels(canonical, related)
+        if not evidence and related:
+            evidence = [safe_evidence(clip_quote(related[0]["text"], 0, 60), related[0]["line_no"])]
         participants.append(
             {
                 "person_id": f"P{idx}",

@@ -89,7 +89,8 @@ def _dedupe_todos(todos: list[dict[str, Any]]) -> list[dict[str, Any]]:
             same_line = _first_line_no(existing.get("evidence")) == _first_line_no(item.get("evidence"))
             same_task = similarity(existing.get("task"), item.get("task")) > 0.7
             same_topic = _todo_topic(existing) and _todo_topic(existing) == _todo_topic(item)
-            if same_line or same_task or same_topic:
+            same_quote = _first_quote(existing.get("evidence")) == _first_quote(item.get("evidence"))
+            if same_task or same_topic or (same_line and same_quote):
                 existing["evidence"] = merge_evidence([existing.get("evidence"), item.get("evidence")])
                 existing["task"] = _choose_better(existing.get("task"), item.get("task"))
                 existing["assignee_raw"] = existing.get("assignee_raw") or item.get("assignee_raw")
@@ -153,15 +154,13 @@ def _finalize_decisions(decisions: list[dict[str, Any]]) -> list[dict[str, Any]]
         decision_text = f"{conclusion} {evidence_text}"
         if ("初步" in decision_text or "先按" in decision_text) and "作废" not in decision_text:
             status = "proposed"
-        if "作废" in decision_text and ("改用" in decision_text or "灰度双写" in decision_text):
+        if "作废" in decision_text and any(word in decision_text for word in ("改用", "改成", "替换")):
             status = "overturn"
         if status == "proposed":
             pending.append({"conclusion": conclusion, "evidence": evidence})
             continue
         if status == "overturn":
             superseded = [p["conclusion"] for p in pending]
-            if not superseded and "方案A" in decision_text and ("全量停机" in decision_text or "初步" in decision_text):
-                superseded = ["初步先按方案A全量停机迁移来准备"]
             finals = [d for d in finals if not _is_superseded_by_overturn(d["conclusion"], conclusion)]
             finals.append({"conclusion": conclusion, "superseded": superseded, "evidence": evidence})
             pending = []
@@ -270,6 +269,14 @@ def _first_line_no(evidence: Any) -> int | None:
     return None
 
 
+def _first_quote(evidence: Any) -> str | None:
+    if isinstance(evidence, list):
+        return evidence[0].get("quote") if evidence else None
+    if isinstance(evidence, dict):
+        return evidence.get("quote")
+    return None
+
+
 def _as_int(value: Any) -> int | None:
     try:
         return int(value)
@@ -294,6 +301,4 @@ def _choose_due(left: str | None, right: str | None) -> str | None:
 
 
 def _is_superseded_by_overturn(existing: str, overturn: str) -> bool:
-    if "方案A" in existing and "方案A" in overturn and "作废" in overturn:
-        return True
     return SequenceMatcher(None, existing, overturn).ratio() > 0.82

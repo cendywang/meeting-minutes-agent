@@ -42,14 +42,49 @@ def extract_all(
     return todos, decisions, key_points
 
 
+def extract_full_context(
+    utterances: list[dict[str, Any]],
+    *,
+    fake: bool,
+    trace: TraceRecorder | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Broadcast one complete transcript to the three specialist extractors.
+
+    This intentionally does not create a Route segment or emit ``map.*`` trace events.
+    The temporary context object is only the existing extractor's input shape.
+    """
+
+    context = {"segment_id": None, "utterances": utterances, "char_count": sum(len(item["text"]) for item in utterances)}
+    tasks = ("todos", "decisions", "key_points")
+    results: dict[str, list[dict[str, Any]]] = {}
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        future_map = {
+            executor.submit(
+                _extract_one,
+                task_name,
+                context,
+                fake=fake,
+                trace=trace,
+                stage_name=f"full_context.{task_name}",
+            ): task_name
+            for task_name in tasks
+        }
+        for future in as_completed(future_map):
+            results[future_map[future]] = future.result()
+    return results.get("todos", []), results.get("decisions", []), results.get("key_points", [])
+
+
 def _extract_one(
     task_name: str,
     segment: dict[str, Any],
     *,
     fake: bool,
     trace: TraceRecorder | None,
+    stage_name: str | None = None,
 ) -> list[dict[str, Any]]:
     start = time.perf_counter()
+    segment_id = segment.get("segment_id")
+    trace_stage = stage_name or f"map.{task_name}.{segment_id}"
     if fake:
         if task_name == "todos":
             result = _fake_todos(segment)
@@ -59,7 +94,7 @@ def _extract_one(
             result = _fake_key_points(segment)
         if trace:
             trace.add(
-                f"map.{task_name}.{segment['segment_id']}",
+                trace_stage,
                 kind="llm",
                 model_tier="small",
                 input_value=render_segment(segment),
@@ -67,6 +102,11 @@ def _extract_one(
                 elapsed_ms=(time.perf_counter() - start) * 1000,
                 fake=True,
             )
+        if segment_id is None:
+            for item in result:
+                item.pop("segment_id", None)
+        else:
+            _attach_segment_ids(result, str(segment_id))
         return result
 
     rendered = render_segment(segment)
@@ -76,16 +116,29 @@ def _extract_one(
         model_tier="small",
         expect_json=True,
         trace=trace,
-        stage=f"map.{task_name}.{segment['segment_id']}",
+        stage=trace_stage,
     )
     key = {"todos": "todos", "decisions": "decisions", "key_points": "key_points"}[task_name]
     items = result.get(key, []) if isinstance(result, dict) else []
     for item in items:
-        item["segment_id"] = segment["segment_id"]
+        if segment_id is not None:
+            item["segment_id"] = segment_id
+            _attach_segment_ids([item], str(segment_id))
+        else:
+            item.pop("segment_id", None)
         if task_name == "decisions":
             evidence = item.get("evidence") or {}
             item["order_key"] = evidence.get("line_no") or 0
     return items
+
+
+def _attach_segment_ids(items: list[dict[str, Any]], segment_id: str) -> None:
+    for item in items:
+        evidence = item.get("evidence")
+        entries = evidence if isinstance(evidence, list) else [evidence]
+        for entry in entries:
+            if isinstance(entry, dict):
+                entry["segment_ids"] = list(dict.fromkeys([*entry.get("segment_ids", []), segment_id]))
 
 
 def _fake_todos(segment: dict[str, Any]) -> list[dict[str, Any]]:
@@ -247,12 +300,6 @@ def _task_from_first_person_text(fragment: str, due_raw: str | None) -> str:
 
 
 def _task_from_assignment_text(text: str) -> str:
-    if "校验" in text and "比对工具" in text:
-        return "开发数据一致性校验比对工具"
-    if "预案文档" in text:
-        return "输出方案B回滚预案文档"
-    if "负责" in text:
-        return _normalize_task(text)
     return _normalize_task(text)
 
 

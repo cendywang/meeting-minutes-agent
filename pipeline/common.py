@@ -93,7 +93,7 @@ def last_day_of_month(anchor: date) -> date:
     return first_next - timedelta(days=1)
 
 
-def parse_due_date(due_raw: str | None, meeting_date: str) -> str | None:
+def parse_due_date(due_raw: str | None, meeting_date: str | None) -> str | None:
     if not due_raw:
         return None
 
@@ -180,7 +180,27 @@ def merge_evidence(items: Iterable[dict[str, Any] | list[dict[str, Any]]]) -> li
             flat.extend(item)
         elif item:
             flat.append(item)
-    return unique_by(flat, evidence_key)
+    merged: list[dict[str, Any]] = []
+    by_key: dict[tuple[str, int | None], dict[str, Any]] = {}
+    for raw in flat:
+        if not isinstance(raw, dict):
+            continue
+        key = evidence_key(raw)
+        existing = by_key.get(key)
+        if existing is None:
+            copied = dict(raw)
+            if isinstance(copied.get("segment_ids"), list):
+                copied["segment_ids"] = sorted(dict.fromkeys(copied["segment_ids"]))
+            by_key[key] = copied
+            merged.append(copied)
+            continue
+        segment_ids = [*existing.get("segment_ids", []), *raw.get("segment_ids", [])]
+        if segment_ids:
+            existing["segment_ids"] = sorted(dict.fromkeys(segment_ids))
+        for field in ("char_start", "char_end"):
+            if existing.get(field) is None and raw.get(field) is not None:
+                existing[field] = raw[field]
+    return merged
 
 
 def body_text_from_utterances(utterances: list[dict[str, Any]]) -> str:

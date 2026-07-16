@@ -5,14 +5,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .assemble import assemble_minutes, write_outputs
-from .debug_artifacts import DebugArtifacts
-from .extractors import extract_all
-from .preprocess import preprocess
-from .reconcile import reconcile
-from .roster import build_roster
-from .trace import TraceRecorder, stage_timer
-from .validate import validate_minutes
+from meeting_agent.service import AgentService, require_exportable
+
+from .trace import TraceRecorder
 
 
 def run_pipeline(
@@ -24,94 +19,26 @@ def run_pipeline(
     write: bool = True,
     debug_artifacts: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Path], TraceRecorder]:
-    trace = TraceRecorder()
-    debug: DebugArtifacts | None = None
+    """Run V2 through the bounded M0 Agent while preserving the public CLI/API signature."""
 
-    with stage_timer(trace, "preprocess", fake=fake):
-        meta, segments, utterances = preprocess(transcript_path)
-    if debug_artifacts:
-        debug = DebugArtifacts(out_dir, meta["meeting_id"])
-        debug.write(
-            "01_preprocess.json",
-            {
-                "meta": meta,
-                "segments": segments,
-                "utterances": utterances,
-            },
-        )
-    trace.add(
-        "routing",
+    service = AgentService()
+    result = service.run_path(
+        transcript_path,
         fake=fake,
-        extra={
-            "segment_count": len(segments),
-            "degraded_to_single_segment": len(segments) == 1,
-            "has_speaker_labels": meta["has_speaker_labels"],
-        },
+        llm_reduce=llm_reduce,
     )
+    minutes = require_exportable(result)
 
-    with stage_timer(trace, "roster_total", fake=fake):
-        participants, roster_warnings = build_roster(utterances, meta, fake=fake, trace=trace)
-    if debug:
-        debug.write(
-            "02_roster.json",
-            {
-                "participants": participants,
-                "warnings": roster_warnings,
-            },
-        )
-
-    with stage_timer(trace, "map_total", fake=fake):
-        todo_candidates, decision_candidates, key_point_candidates = extract_all(segments, fake=fake, trace=trace)
-    if debug:
-        debug.write(
-            "03_map_candidates.json",
-            {
-                "todos": todo_candidates,
-                "decisions": decision_candidates,
-                "key_points": key_point_candidates,
-            },
-        )
-
-    with stage_timer(trace, "reconcile_total", fake=fake):
-        todos, decisions, key_points, reduce_warnings = reconcile(
-            meta,
-            participants,
-            todo_candidates,
-            decision_candidates,
-            key_point_candidates,
-            utterances,
-            fake=fake,
-            llm_reduce=llm_reduce,
-            trace=trace,
-        )
-    if debug:
-        debug.write(
-            "04_reduce_reconcile.json",
-            {
-                "todos": todos,
-                "decisions": decisions,
-                "key_points": key_points,
-                "warnings": reduce_warnings,
-            },
-        )
-
-    warnings = [*roster_warnings, *reduce_warnings]
-    with stage_timer(trace, "assemble_validate", fake=fake):
-        assembled = assemble_minutes(meta, participants, key_points, todos, decisions, warnings)
-        if debug:
-            debug.write("05_assembled_pre_validate.json", assembled)
-        minutes = validate_minutes(assembled, utterances, fake=fake)
-    if debug:
-        debug.write("06_final_minutes.json", minutes)
-        debug.write_markdown("07_final_minutes.md", minutes)
+    debug_dir: Path | None = None
+    if debug_artifacts:
+        debug_dir = service.write_debug_artifacts(result, out_dir)
 
     paths: dict[str, Path] = {}
     if write:
-        paths = write_outputs(minutes, out_dir, trace)
-        if debug:
-            paths["debug_dir"] = debug.dir
-            debug.write_trace(trace)
-    return minutes, paths, trace
+        paths = service.write_outputs(result, out_dir)
+        if debug_dir is not None:
+            paths["debug_dir"] = debug_dir
+    return minutes, paths, result.trace
 
 
 def main(argv: list[str] | None = None) -> int:

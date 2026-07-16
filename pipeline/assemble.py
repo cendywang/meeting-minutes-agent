@@ -51,7 +51,8 @@ def write_outputs(minutes: dict[str, Any], out_dir: str | Path, trace: TraceReco
 
 def render_markdown(minutes: dict[str, Any]) -> str:
     meta = minutes["meta"]
-    lines: list[str] = [f"# {meta['title']}（{meta['date']}）", ""]
+    meeting_date = meta.get("date") or "日期未标注"
+    lines: list[str] = [f"# {meta['title']}（{meeting_date}）", ""]
 
     lines.append("## 参会人")
     for participant in minutes.get("participants", []):
@@ -100,7 +101,15 @@ def render_markdown(minutes: dict[str, Any]) -> str:
     for warning in warnings:
         lines.append(f"- warning：{warning}")
     for item in unresolved:
-        lines.append(f"- unresolved：{item.get('reason')}")
+        section = item.get("section") or "run"
+        item_id = item.get("item_id") or "-"
+        codes = ", ".join(item.get("issue_codes") or [])
+        snapshot = item.get("item") or {}
+        summary = ""
+        if isinstance(snapshot, dict):
+            summary = snapshot.get("task") or snapshot.get("conclusion") or snapshot.get("point") or snapshot.get("name") or ""
+        detail = f"（{summary}）" if summary else ""
+        lines.append(f"- unresolved [{section}/{item_id}] {codes}：{item.get('reason')}{detail}")
     lines.append("")
     return "\n".join(lines)
 
@@ -109,4 +118,3 @@ def _evidence_text(evidence: list[dict[str, Any]]) -> str:
     if not evidence:
         return "无"
     return " / ".join(item.get("quote", "") for item in evidence)
-
