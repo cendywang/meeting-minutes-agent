@@ -1,6 +1,10 @@
-# 会议纪要提取系统 PoC
+# Meeting Minutes Agent｜可信会议纪要智能体
 
 [English](README.md) | [简体中文](README.zh-CN.md)
+
+[![Tests](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml/badge.svg)](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.1.0-0f766e.svg)](docs/15-v010-release-notes.md)
 
 > **v0.1.0 Technical Preview**
 
@@ -12,22 +16,26 @@ M0 包含可配置 Context Router、`full_context` / `segmented` 抽取、严格
 ## Web 预览
 
 <p align="center">
-  <img src="docs/assets/00.png" alt="空白的 Meeting Minutes Agent 输入页" width="100%">
-  <br>
-  <em>粘贴会议转写、上传 UTF-8 TXT，或加载内置 Demo。</em>
-</p>
-
-<p align="center">
-  <img src="docs/assets/01.png" alt="已加载内置 Demo 转写的输入页" width="100%">
-  <br>
-  <em>默认 fake 模式无需 API Key，即可运行内置 Demo。</em>
-</p>
-
-<p align="center">
   <img src="docs/assets/02.png" alt="带 evidence 的会议纪要结果页" width="100%">
   <br>
   <em>confirmed 纪要与可定位的原文 evidence 并排展示。</em>
 </p>
+
+<details>
+  <summary>展开输入流程截图</summary>
+
+  <p align="center">
+    <img src="docs/assets/00.png" alt="空白的 Meeting Minutes Agent 输入页" width="100%">
+    <br>
+    <em>粘贴会议转写、上传 UTF-8 TXT，或加载内置 Demo。</em>
+  </p>
+
+  <p align="center">
+    <img src="docs/assets/01.png" alt="已加载内置 Demo 转写的输入页" width="100%">
+    <br>
+    <em>默认 fake 模式无需 API Key，即可运行内置 Demo。</em>
+  </p>
+</details>
 
 ## 三步快速启动
 
@@ -44,6 +52,33 @@ python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
 fake V2 的 `10/15` 仅代表 mock 数据上的确定性结构回归，**不代表真实质量**。当前记录的真实 V2 基线仍为
 `7/15`；M1 的真实 `12/15` 目标尚未执行。本项目不是生产级系统或公网部署方案。发布范围和限制见
 [docs/15-v010-release-notes.md](docs/15-v010-release-notes.md)。
+
+## 项目差异
+
+- **Evidence-grounded**：confirmed 结果必须带有能定位到原文精确 span 的 evidence。
+- **Unknown stays unknown**：原文无法支持 owner 或 date 时，字段保持 `null`，不猜测。
+- **Bounded repair**：全局最多执行一个 Repair batch，且只处理符合条件的校验失败。
+- **Context-aware routing**：可配置 Router 为短转写选择 `full_context`，为长转写选择 `segmented` Map/Reconcile。
+- **Explicit unresolved**：未确认内容进入 `quality.unresolved` 隔离，绝不静默升级或丢弃。
+
+## Agent Core
+
+```mermaid
+stateDiagram-v2
+    [*] --> INGEST
+    INGEST --> ANALYZE_CONTEXT
+    ANALYZE_CONTEXT --> ROUTE
+    ROUTE --> EXTRACT
+    EXTRACT --> RECONCILE
+    RECONCILE --> VALIDATE
+    VALIDATE --> COMPLETE: 校验通过
+    VALIDATE --> REPAIR: 可修复问题，仅一次
+    VALIDATE --> HUMAN_REVIEW: unresolved
+    REPAIR --> COMPLETE: 最终校验通过
+    REPAIR --> HUMAN_REVIEW: 仍 unresolved
+    INGEST --> FAILED: 输入无效
+    EXTRACT --> FAILED: 三个 section 均失败
+```
 
 ## 命令行使用
 

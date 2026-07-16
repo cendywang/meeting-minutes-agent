@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+[![Tests](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml/badge.svg)](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v0.1.0-0f766e.svg)](docs/15-v010-release-notes.md)
+
 > **v0.1.0 Technical Preview**
 
 A bounded, evidence-grounded Agent PoC that turns meeting transcripts into structured minutes. It is a local technical preview, not a production system.
@@ -11,22 +15,26 @@ M0 provides a configurable Context Router, `full_context` / `segmented` extracti
 ## Web Preview
 
 <p align="center">
-  <img src="docs/assets/00.png" alt="Empty Meeting Minutes Agent input screen" width="100%">
-  <br>
-  <em>Paste a transcript, upload a UTF-8 TXT file, or load the built-in demo.</em>
-</p>
-
-<p align="center">
-  <img src="docs/assets/01.png" alt="Meeting Minutes Agent input screen with built-in demo transcript" width="100%">
-  <br>
-  <em>The built-in fake-mode demo is ready to run without an API key.</em>
-</p>
-
-<p align="center">
   <img src="docs/assets/02.png" alt="Meeting Minutes Agent evidence-grounded minutes result" width="100%">
   <br>
   <em>Confirmed minutes and their source evidence are shown alongside the canonical transcript.</em>
 </p>
+
+<details>
+  <summary>Show input flow screenshots</summary>
+
+  <p align="center">
+    <img src="docs/assets/00.png" alt="Empty Meeting Minutes Agent input screen" width="100%">
+    <br>
+    <em>Paste a transcript, upload a UTF-8 TXT file, or load the built-in demo.</em>
+  </p>
+
+  <p align="center">
+    <img src="docs/assets/01.png" alt="Meeting Minutes Agent input screen with built-in demo transcript" width="100%">
+    <br>
+    <em>The built-in fake-mode demo is ready to run without an API key.</em>
+  </p>
+</details>
 
 ## Quick Start
 
@@ -41,6 +49,33 @@ python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
 ```
 
 The fake V2 score of `10/15` is a deterministic structural-regression result on mock data, **not real-model quality**. The recorded real V2 baseline remains `7/15`; the M1 real-model `12/15` target has not been run. This repository is not a production-grade or public-deployment solution. See [v0.1.0 release notes](docs/15-v010-release-notes.md) for scope and limits.
+
+## Why This Project
+
+- **Evidence-grounded**: confirmed results must contain source evidence that locates an exact transcript span.
+- **Unknown stays unknown**: owner and date fields remain `null` when the transcript cannot support them.
+- **Bounded repair**: at most one global Repair batch can target eligible validation failures.
+- **Context-aware routing**: a configurable Router chooses `full_context` for short transcripts and `segmented` Map/Reconcile for longer ones.
+- **Explicit unresolved**: unconfirmed content is isolated in `quality.unresolved`, never silently promoted or discarded.
+
+## Agent Core
+
+```mermaid
+stateDiagram-v2
+    [*] --> INGEST
+    INGEST --> ANALYZE_CONTEXT
+    ANALYZE_CONTEXT --> ROUTE
+    ROUTE --> EXTRACT
+    EXTRACT --> RECONCILE
+    RECONCILE --> VALIDATE
+    VALIDATE --> COMPLETE: valid
+    VALIDATE --> REPAIR: eligible issue, once
+    VALIDATE --> HUMAN_REVIEW: unresolved
+    REPAIR --> COMPLETE: final validation passes
+    REPAIR --> HUMAN_REVIEW: still unresolved
+    INGEST --> FAILED: invalid input
+    EXTRACT --> FAILED: all sections fail
+```
 
 ## CLI Usage
 
