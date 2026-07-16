@@ -6,22 +6,20 @@
 fake 评测解释为真实 LLM 质量提升。
 
 - M0 开始时的 Git `HEAD`：`fed31d4feb81c1a8253836f11e370900e30771be`（`README.md`）。
-- M0 完成后不存在新的 Git commit；当前 `HEAD` 仍为
-  `fed31d4feb81c1a8253836f11e370900e30771be`，实现位于未提交工作树。
-- 因此不能如实提供一个不同的“完成 commit hash”，也不能用同一 hash 的 commit range 代表 M0
-  改动。应在人工审查后将下文列出的 M0 文件单独提交，再以该提交作为完成点。
-- 本审查没有把已存在的 `pipeline/llm.py` 修改、`INTERVIEW.md`，以及先前产生的
-  `docs/08` 至 `docs/12` 归因给 M0；它们在 M0 开始前已经是脏工作树内容。
+- M0 完成 commit：`6e626c699b7be993b2d8abd5a07fdf0f730e7e2c`
+  （`feat: implement meeting minutes agent m0`，已推送到 `origin/main`）。
+- M0 commit 未包含实施前已有的 `pipeline/llm.py` 工作树修改；该文件不属于 M0 diff。
+- `docs/08` 至 `docs/12` 是 M0 的设计与审计交付物，已随完成 commit 一同纳入版本控制。
 
-请求的 commit-range 命令在当前仓库中的事实输出如下。它退出码为 `0` 且没有输出，因为两个端点
-相同，而不是因为 M0 没有工作树改动：
+M0 的可复核 commit-range 命令和输出如下：
 
 ```text
-git diff --stat fed31d4feb81c1a8253836f11e370900e30771be..fed31d4feb81c1a8253836f11e370900e30771be
-# (empty; both endpoints are the same commit)
+git diff --stat fed31d4feb81c1a8253836f11e370900e30771be..6e626c699b7be993b2d8abd5a07fdf0f730e7e2c
+
+21 files changed, 3940 insertions(+), 233 deletions(-)
 ```
 
-可复核的、仅限已跟踪 M0 管道文件的工作树统计为：
+其中仅限 M0 已跟踪管道文件的子集统计为：
 
 ```text
 git diff --stat HEAD -- \
@@ -40,7 +38,7 @@ git diff --stat HEAD -- \
  8 files changed, 771 insertions(+), 233 deletions(-)
 ```
 
-该命令不统计尚未 `git add` 的新增文件；M0 另有 6 个 `meeting_agent/` 文件和 1 个测试文件，见下一节。
+M0 的 6 个 `meeting_agent/` 新文件、测试和文档已包含在完成 commit 的总统计中，见下一节。
 
 ## 2. 文件清单与职责
 
@@ -72,10 +70,9 @@ git diff --stat HEAD -- \
 ### 2.3 删除与非 M0 工作树文件
 
 - M0 没有删除文件。`git diff --diff-filter=D --name-only HEAD` 无输出。
-- `pipeline/llm.py` 在工作树中显示为修改，但这是 M0 开始前的已有改动，M0 没有修改它。
-- `INTERVIEW.md` 与 `docs/08-agent-mvp-audit.md` 至 `docs/12-agent-mvp-acceptance.md` 是本审查前
-  已存在的未跟踪文件；它们不属于本节的 M0 实现 diff。
-- 本文件 `docs/13-m0-implementation-review.md` 是审查包新增文档，不属于 Agent 运行时代码。
+- `pipeline/llm.py` 的工作树修改在 M0 开始前就存在，M0 完成 commit 没有包含或修改它。
+- `docs/08-agent-mvp-audit.md` 至 `docs/13-m0-implementation-review.md` 是 M0 的设计、验收和审查
+  文档；它们不属于 Agent 运行时代码，但已包含在 M0 完成 commit。
 
 ## 3. 最终状态机
 
@@ -329,7 +326,6 @@ M0 开始与完成检查点的 SHA-256 相同；`git diff --exit-code -- mock_da
 
 | 项目 | 证据位置 | 影响与建议 |
 |---|---|---|
-| 无 M0 完成 commit | 第 1 节；`git log` 仅有 `fed31d4` 和初始提交 | 无法生成有意义的 `start..end` review range；人工审查后应只 stage M0 文件并创建原子提交。 |
 | token 估算非模型特定 | `meeting_agent/context.py:87` 的字符估算器；`AgentConfig.chars_per_token` | Router 阈值不是模型请求预算。M1 应以固定模型/配置校准，adapter 超预算应可观测。 |
 | 单条超长 utterance 不在内部切分 | `meeting_agent/router.py:39` 复用 utterance 边界 `build_segments()` | 长单行仍可走 segmented Map/Reconcile，但不能保证段大小低于 target；需在不破坏 source span 的前提下单独设计。 |
 | 失败 CLI 的呈现仍是适配层异常 | `AgentService.run_path()` 在 `meeting_agent/service.py:65` 已返回 `FAILED`；`pipeline.run.run_pipeline()` 在 `:29` 通过 `require_exportable()` 抛出 | Agent 结果是结构化的，但当前旧 CLI 没有专门的用户友好错误渲染；保持了原 API 失败语义。 |

@@ -71,7 +71,7 @@ def normalize_and_validate_minutes(
     roster_names, alias_map = _roster_names(normalized["participants"], invalid_participant_names)
     for todo in normalized["todos"]:
         if isinstance(todo, dict):
-            _normalize_owner(todo, roster_names, alias_map, issues)
+            _normalize_owner(todo, roster_names, alias_map, utterances, issues)
             _normalize_due_date(todo, meeting_date, issues)
 
     _validate_duplicates_and_conflicts(normalized, issues)
@@ -105,7 +105,7 @@ def partition_confirmed_and_unresolved(
             if item_id in hard_ids or hard:
                 unresolved.append(_unresolved_record(section, item_id, item, hard, repair_attempted))
                 continue
-            confirmed.append(item)
+            confirmed.append(_public_item(item))
             for issue in soft:
                 unresolved.append(_unresolved_record(section, item_id, item, [issue], repair_attempted))
         result[section] = confirmed
@@ -253,13 +253,14 @@ def _normalize_evidence(
     issues: list[ValidationIssue],
 ) -> None:
     item_id = item["item_id"]
+    evidence_list = item.get("evidence")
+    item["_repair_evidence_anchors"] = _repair_evidence_anchors(evidence_list, utterances)
     has_schema_hard_error = any(
         issue.item_id == item_id and issue.severity == "hard" and issue.code.startswith("SCHEMA_")
         for issue in issues
     )
     if item.get("_evidence_schema_invalid") or item.get("_invalid_item_type") or has_schema_hard_error:
         return
-    evidence_list = item.get("evidence")
     if not isinstance(evidence_list, list) or not evidence_list:
         _issue(issues, item_id, section, "evidence", "EVIDENCE_EMPTY", "hard", True, "至少需要一条 evidence")
         return
@@ -363,6 +364,25 @@ def _line_for_span(start: int, end: int, utterances: list[dict[str, Any]]) -> in
     return None
 
 
+def _repair_evidence_anchors(evidence_list: Any, utterances: list[dict[str, Any]]) -> list[dict[str, int]]:
+    if not isinstance(evidence_list, list):
+        return []
+    present = {int(utterance["line_no"]) for utterance in utterances}
+    anchors: list[dict[str, int]] = []
+    for evidence in evidence_list:
+        if not isinstance(evidence, dict):
+            continue
+        line_no = _parse_line_no(evidence.get("line_no"))
+        if line_no not in present:
+            start = evidence.get("char_start")
+            end = evidence.get("char_end")
+            if isinstance(start, int) and isinstance(end, int) and start >= 0 and end > start:
+                line_no = _line_for_span(start, end, utterances)
+        if line_no in present and {"line_no": line_no} not in anchors:
+            anchors.append({"line_no": line_no})
+    return anchors
+
+
 def _roster_names(
     participants: list[Any],
     invalid_names: set[str | None],
@@ -387,20 +407,41 @@ def _normalize_owner(
     todo: dict[str, Any],
     roster_names: set[str],
     aliases: dict[str, str | None],
+    utterances: list[dict[str, Any]],
     issues: list[ValidationIssue],
 ) -> None:
     assignee = todo.get("assignee")
     if assignee is None or not isinstance(assignee, str):
         return
     if assignee in roster_names:
-        return
-    canonical = aliases.get(assignee)
-    if canonical:
+        pass
+    elif canonical := aliases.get(assignee):
         todo["assignee"] = canonical
+        assignee = canonical
+    else:
+        todo["assignee"] = None
+        code = "OWNER_AMBIGUOUS" if assignee in aliases else "OWNER_NOT_IN_ROSTER"
+        _issue(issues, todo["item_id"], "todos", "assignee", code, "soft", False, "负责人无法唯一对齐，已置空")
+        return
+
+    if any(
+        issue.item_id == todo["item_id"] and issue.severity == "hard" and issue.code.startswith("EVIDENCE_")
+        for issue in issues
+    ):
+        return
+    if _owner_has_field_evidence(todo, assignee, aliases, utterances):
         return
     todo["assignee"] = None
-    code = "OWNER_AMBIGUOUS" if assignee in aliases else "OWNER_NOT_IN_ROSTER"
-    _issue(issues, todo["item_id"], "todos", "assignee", code, "soft", False, "负责人无法唯一对齐，已置空")
+    _issue(
+        issues,
+        todo["item_id"],
+        "todos",
+        "assignee",
+        "OWNER_EVIDENCE_MISSING",
+        "soft",
+        False,
+        "负责人虽在 roster 中，但 todo evidence 未证明其承担该任务，已置空",
+    )
 
 
 def _normalize_due_date(todo: dict[str, Any], meeting_date: str | None, issues: list[ValidationIssue]) -> None:
@@ -410,9 +451,77 @@ def _normalize_due_date(todo: dict[str, Any], meeting_date: str | None, issues: 
         todo["due_date"] = None
         _issue(issues, todo["item_id"], "todos", "due_date", "DATE_INVALID", "soft", False, "due_date 不是合法 ISO 日期，已置空")
         return
-    if meeting_date is None and due_date is not None and due_raw:
+    if meeting_date is None and due_date is not None:
         todo["due_date"] = None
-        _issue(issues, todo["item_id"], "todos", "due_date", "DATE_MISSING_ANCHOR", "soft", False, "缺会议日期，不能把相对 due_raw 转为具体日期")
+        code = "DATE_MISSING_ANCHOR" if due_raw else "DATE_UNVERIFIABLE"
+        reason = "缺会议日期，不能把相对 due_raw 转为具体日期" if due_raw else "缺会议日期且没有可验证 due_raw，due_date 已置空"
+        _issue(issues, todo["item_id"], "todos", "due_date", code, "soft", False, reason)
+
+
+def _owner_has_field_evidence(
+    todo: dict[str, Any],
+    assignee: str,
+    aliases: dict[str, str | None],
+    utterances: list[dict[str, Any]],
+) -> bool:
+    utterances_by_line = {int(item["line_no"]): item for item in utterances}
+    names = [assignee, *sorted(alias for alias, canonical in aliases.items() if canonical == assignee)]
+    evidence_lines: list[int] = []
+    for evidence in todo.get("evidence", []):
+        if not isinstance(evidence, dict):
+            continue
+        line_no = _parse_line_no(evidence.get("line_no"))
+        if line_no is None:
+            continue
+        evidence_lines.append(line_no)
+        utterance = utterances_by_line.get(line_no)
+        if utterance and _speaker_maps_to_assignee(utterance.get("speaker_label"), assignee, aliases):
+            return True
+        if _explicit_owner_relation(str(evidence.get("quote") or ""), names):
+            return True
+
+    for line_no in evidence_lines:
+        for nearby_line in range(line_no - 1, line_no + 3):
+            if nearby_line == line_no:
+                continue
+            utterance = utterances_by_line.get(nearby_line)
+            if not utterance or not _speaker_maps_to_assignee(utterance.get("speaker_label"), assignee, aliases):
+                continue
+            nearby_text = str(utterance.get("text") or "")
+            if _first_person_owner_confirmation(nearby_text) and _task_text_overlaps(str(todo.get("task") or ""), nearby_text):
+                return True
+    return False
+
+
+def _speaker_maps_to_assignee(label: Any, assignee: str, aliases: dict[str, str | None]) -> bool:
+    return isinstance(label, str) and (label == assignee or aliases.get(label) == assignee)
+
+
+def _explicit_owner_relation(text: str, names: list[str]) -> bool:
+    for name in names:
+        escaped = re.escape(name)
+        patterns = (
+            rf"(?:由|请|交给|让)?\s*{escaped}\s*(?:负责|认领|来(?:做|完成|跟进|处理)|会(?:做|完成|跟进|处理))",
+            rf"(?:由|请|交给|让)\s*{escaped}(?:\s*(?:负责|来(?:做|完成|跟进|处理)))?",
+        )
+        if any(re.search(pattern, text) for pattern in patterns):
+            return True
+    return False
+
+
+def _first_person_owner_confirmation(text: str) -> bool:
+    return bool(re.search(r"我\s*(?:来(?:做|完成|跟进|处理)|会(?:做|完成|跟进|处理)|负责|认领)", text))
+
+
+def _task_text_overlaps(task: str, source_text: str) -> bool:
+    task_pairs = _bigrams(task)
+    source_pairs = _bigrams(source_text)
+    return len(task_pairs & source_pairs) >= 2
+
+
+def _bigrams(value: str) -> set[str]:
+    normalized = re.sub(r"\s+|[，。；;、：:（）()【】\[\]！!？?]", "", value)
+    return {normalized[index : index + 2] for index in range(len(normalized) - 1)}
 
 
 def _validate_duplicates_and_conflicts(minutes: dict[str, Any], issues: list[ValidationIssue]) -> None:
@@ -466,6 +575,10 @@ def _unresolved_record(
         "reason": reason,
         "repair_attempted": repair_attempted,
     }
+
+
+def _public_item(item: dict[str, Any]) -> dict[str, Any]:
+    return {key: copy.deepcopy(value) for key, value in item.items() if not key.startswith("_")}
 
 
 def _dedupe_unresolved(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

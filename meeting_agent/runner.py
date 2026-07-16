@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from typing import Any, Callable
 
 from pipeline.assemble import assemble_minutes
-from pipeline.common import parse_due_date
-from pipeline.extractors import extract_all, extract_full_context
+from pipeline.extractors import extract_all_isolated, extract_full_context_isolated
 from pipeline.llm import llm_call
 from pipeline.reconcile import reconcile
-from pipeline.roster import build_roster, resolve_person_name
+from pipeline.roster import build_roster
 from pipeline.trace import TraceRecorder
 from pipeline.validate import ValidationReport, normalize_and_validate_minutes, partition_confirmed_and_unresolved
 
@@ -104,20 +104,43 @@ class AgentRunner:
             participants, roster_warnings = build_roster(parsed.utterances, parsed.meta, fake=fake, trace=trace)
             if route.route == "full_context":
                 segments: list[dict[str, Any]] = []
-                todo_candidates, decision_candidates, key_point_candidates = extract_full_context(
+                extraction = extract_full_context_isolated(
                     parsed.utterances,
                     fake=fake,
                     trace=trace,
                 )
             else:
                 segments = build_segmented_route(parsed, self.config)
-                todo_candidates, decision_candidates, key_point_candidates = extract_all(segments, fake=fake, trace=trace)
+                extraction = extract_all_isolated(segments, fake=fake, trace=trace)
+            extraction_unresolved = _extraction_unresolved(extraction.failures)
+            for issue in extraction_unresolved:
+                errors.append({"code": issue["issue_codes"][0], "message": issue["reason"]})
+                trace.add("agent.extract_failure", fake=fake, extra=copy.deepcopy(issue))
+            if extraction.all_sections_failed:
+                return self._failed(
+                    trace,
+                    route,
+                    analysis,
+                    repair_count,
+                    errors,
+                    artifacts,
+                    "EXTRACTION_ALL_SECTIONS_FAILED",
+                    "todos、decisions、key_points 三个 extractor 均失败",
+                    fake=fake,
+                )
+            todo_candidates = extraction.todos
+            decision_candidates = extraction.decisions
+            key_point_candidates = extraction.key_points
             artifacts["roster"] = {"participants": participants, "warnings": roster_warnings}
             artifacts["candidates"] = {
                 "segments": segments,
                 "todos": todo_candidates,
                 "decisions": decision_candidates,
                 "key_points": key_point_candidates,
+                "failures": [
+                    {"section": failure.section, "segment_id": failure.segment_id, "message": failure.message}
+                    for failure in extraction.failures
+                ],
             }
 
             self._transition(trace, AgentState.RECONCILE, repair_count=repair_count, route=route.route, fake=fake)
@@ -133,7 +156,15 @@ class AgentRunner:
                 trace=trace,
             )
             warnings = [*roster_warnings, *reduce_warnings]
-            draft = assemble_minutes(parsed.meta, participants, key_points, todos, decisions, warnings)
+            draft = assemble_minutes(
+                parsed.meta,
+                participants,
+                key_points,
+                todos,
+                decisions,
+                warnings,
+                unresolved=extraction_unresolved,
+            )
             artifacts["reconciled"] = copy.deepcopy(draft)
 
             self._transition(trace, AgentState.VALIDATE, repair_count=repair_count, route=route.route, validation_pass=1, fake=fake)
@@ -141,27 +172,29 @@ class AgentRunner:
             artifacts["validation_pass_1"] = _report_dict(report)
 
             if report.has_repairable_hard_issues:
-                self._transition(trace, AgentState.REPAIR, repair_count=repair_count + 1, route=route.route, fake=fake)
-                repair_count = 1  # Consume the global semantic repair round before any API/JSON failure.
                 request = _build_repair_request(normalized, report, parsed, self.config)
                 artifacts["repair_request"] = request
-                try:
-                    repair_result = self._repair_invalid_items(request, fake=fake, trace=trace)
-                except Exception as exc:  # noqa: BLE001 - repair failure is terminal for repair, not a second attempt
-                    errors.append({"code": "REPAIR_FAILED", "message": str(exc)})
-                    repair_result = {"patches": []}
-                normalized, rejected = _apply_repair_patches(
-                    normalized,
-                    repair_result,
-                    parsed,
-                    participants,
-                    request.get("allowed_line_nos", {}),
-                )
-                artifacts["repair_result"] = {"result": repair_result, "rejected": rejected}
+                if request["items"]:
+                    self._transition(trace, AgentState.REPAIR, repair_count=repair_count + 1, route=route.route, fake=fake)
+                    repair_count = 1  # Consume the global semantic repair round before any API/JSON failure.
+                    try:
+                        repair_result = self._repair_invalid_items(request, fake=fake, trace=trace)
+                    except Exception as exc:  # noqa: BLE001 - repair failure is terminal for repair, not a second attempt
+                        errors.append({"code": "REPAIR_FAILED", "message": str(exc)})
+                        repair_result = {"patches": []}
+                    normalized, rejected = _apply_repair_patches(
+                        normalized,
+                        repair_result,
+                        parsed,
+                        request.get("allowed_line_nos", {}),
+                    )
+                    artifacts["repair_result"] = {"result": repair_result, "rejected": rejected}
 
-                self._transition(trace, AgentState.VALIDATE, repair_count=repair_count, route=route.route, validation_pass=2, fake=fake)
-                normalized, report = self._validate(normalized, parsed)
-                artifacts["validation_pass_2"] = _report_dict(report)
+                    self._transition(trace, AgentState.VALIDATE, repair_count=repair_count, route=route.route, validation_pass=2, fake=fake)
+                    normalized, report = self._validate(normalized, parsed)
+                    artifacts["validation_pass_2"] = _report_dict(report)
+                else:
+                    artifacts["repair_skipped"] = "没有候选 evidence line/span；不允许从全文重新寻找证据"
 
             minutes = partition_confirmed_and_unresolved(
                 normalized,
@@ -296,10 +329,11 @@ def _build_repair_request(
 
     allowed_line_nos: dict[str, list[int]] = {}
     repair_items: list[dict[str, Any]] = []
-    all_lines = [int(item["line_no"]) for item in parsed.utterances]
     for item_id in repairable_ids:
         section, item = items_by_id[item_id]
-        lines = _repair_window_lines(item, parsed.utterances) or all_lines
+        lines = _repair_window_lines(item, parsed.utterances)
+        if not lines:
+            continue
         allowed_line_nos[item_id] = lines
         source_window = [
             {"line_no": utterance["line_no"], "text": utterance["text"]}
@@ -321,7 +355,7 @@ def _build_repair_request(
 def _repair_window_lines(item: dict[str, Any], utterances: list[dict[str, Any]]) -> list[int]:
     present = {int(utterance["line_no"]) for utterance in utterances}
     lines: set[int] = set()
-    for evidence in item.get("evidence", []):
+    for evidence in item.get("_repair_evidence_anchors", []):
         if not isinstance(evidence, dict):
             continue
         line_no = _as_line_no(evidence.get("line_no"))
@@ -331,11 +365,37 @@ def _repair_window_lines(item: dict[str, Any], utterances: list[dict[str, Any]])
     return sorted(lines)
 
 
+def _extraction_unresolved(failures: list[Any]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[Any]] = {}
+    for failure in failures:
+        grouped.setdefault(failure.section, []).append(failure)
+    unresolved: list[dict[str, Any]] = []
+    for section, section_failures in grouped.items():
+        segment_ids = [failure.segment_id for failure in section_failures if failure.segment_id]
+        reason = "; ".join(
+            dict.fromkeys(
+                f"{failure.segment_id or 'full_context'}: {failure.message}"
+                for failure in section_failures
+            )
+        )
+        unresolved.append(
+            {
+                "unresolved_id": f"run:extract:{section}",
+                "item_id": None,
+                "section": section,
+                "item": {"failed_segment_ids": segment_ids} if segment_ids else None,
+                "issue_codes": ["EXTRACTOR_FAILED"],
+                "reason": f"{section} extractor 失败：{reason}",
+                "repair_attempted": False,
+            }
+        )
+    return unresolved
+
+
 def _apply_repair_patches(
     draft: dict[str, Any],
     repair_result: dict[str, Any],
     parsed: ParsedTranscript,
-    participants: list[dict[str, Any]],
     allowed_line_nos: dict[str, list[int]],
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     patched = copy.deepcopy(draft)
@@ -368,16 +428,14 @@ def _apply_repair_patches(
             entries = evidence if isinstance(evidence, list) else [evidence]
             if not all(isinstance(entry, dict) for entry in entries) or not _within_repair_window(entries, allowed_line_nos.get(item_id, [])):
                 rejected.append({"code": "INVALID_PATCH", "message": f"{item_id} evidence 超出 source_window"})
+            elif not _repair_evidence_supports_item(item, entries, parsed):
+                rejected.append({"code": "REPAIR_EVIDENCE_UNGROUNDED", "message": f"{item_id} evidence 与条目内容无关"})
             else:
                 item["evidence"] = copy.deepcopy(entries)
-        if "assignee" in raw_patch and not _owner_patch_allowed(raw_patch["assignee"], item, parsed, participants):
-            rejected.append({"code": "OWNER_PATCH_REJECTED", "message": f"{item_id} owner 缺少原文依据"})
-        elif "assignee" in raw_patch:
-            item["assignee"] = raw_patch["assignee"]
-        if "due_date" in raw_patch and not _date_patch_allowed(raw_patch["due_date"], item, parsed):
-            rejected.append({"code": "DATE_PATCH_REJECTED", "message": f"{item_id} date 缺少原文依据"})
-        elif "due_date" in raw_patch:
-            item["due_date"] = raw_patch["due_date"]
+        if "assignee" in raw_patch:
+            rejected.append({"code": "OWNER_PATCH_REJECTED", "message": f"{item_id} Repair 只允许 evidence patch"})
+        if "due_date" in raw_patch:
+            rejected.append({"code": "DATE_PATCH_REJECTED", "message": f"{item_id} Repair 只允许 evidence patch"})
     return patched, rejected
 
 
@@ -391,35 +449,34 @@ def _within_repair_window(entries: list[dict[str, Any]], allowed_lines: list[int
     return True
 
 
-def _owner_patch_allowed(
-    value: Any,
+def _repair_evidence_supports_item(
     item: dict[str, Any],
+    entries: list[dict[str, Any]],
     parsed: ParsedTranscript,
-    participants: list[dict[str, Any]],
 ) -> bool:
-    if not isinstance(value, str) or not value:
+    value = next((item.get(field) for field in ("task", "conclusion", "point", "name") if isinstance(item.get(field), str)), "")
+    if not value:
         return False
-    canonical = resolve_person_name(value, None, participants)
-    if canonical is None:
+    if "name" in item:
+        for entry in entries:
+            line_no = _as_line_no(entry.get("line_no"))
+            utterance = next((utterance for utterance in parsed.utterances if utterance["line_no"] == line_no), None)
+            if utterance and utterance.get("speaker_label") == value:
+                return True
+
+    item_pairs = _bigrams(value)
+    quote_pairs = _bigrams(" ".join(str(entry.get("quote") or "") for entry in entries))
+    if not item_pairs or not quote_pairs:
         return False
-    for evidence in item.get("evidence", []):
-        if not isinstance(evidence, dict):
-            continue
-        quote = evidence.get("quote") or ""
-        line_no = _as_line_no(evidence.get("line_no"))
-        utterance = next((entry for entry in parsed.utterances if entry["line_no"] == line_no), None)
-        if canonical in quote or value in quote:
-            return True
-        if utterance and utterance.get("speaker_label") in {canonical, value}:
-            return True
-    return False
+    overlap = len(item_pairs & quote_pairs)
+    return overlap >= 2 and overlap / len(item_pairs) >= 0.35
 
 
-def _date_patch_allowed(value: Any, item: dict[str, Any], parsed: ParsedTranscript) -> bool:
-    if not isinstance(value, str) or not parsed.meta.get("date"):
-        return False
-    expected = parse_due_date(item.get("due_raw"), parsed.meta.get("date"))
-    return expected is not None and value == expected
+def _bigrams(value: str) -> set[str]:
+    normalized = re.sub(r"\s+|[，。；;、：:（）()【】\[\]！!？?]", "", value)
+    if len(normalized) < 2:
+        return set()
+    return {normalized[index : index + 2] for index in range(len(normalized) - 1)}
 
 
 def _as_line_no(value: Any) -> int | None:

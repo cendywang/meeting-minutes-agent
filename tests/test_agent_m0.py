@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import unittest
 from unittest.mock import patch
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ from meeting_agent.router import build_segmented_route, choose_route
 from meeting_agent.runner import AgentRunner
 from meeting_agent.service import AgentService, export_minutes
 from pipeline.extractors import extract_all, extract_full_context
+from pipeline import extractors as extractor_module
 from pipeline.preprocess import preprocess
 from pipeline.roster import resolve_person_name
 from pipeline.run import run_pipeline
@@ -247,6 +249,51 @@ class SliceTwoValidationTests(unittest.TestCase):
         self.assertEqual(resolve_person_name("张维总", None, participants), "张伟")
         self.assertIsNone(resolve_person_name("张委", None, [{"canonical_name": "张伟", "aliases": []}]))
 
+    def test_roster_owner_without_todo_field_evidence_stays_null(self) -> None:
+        minutes = copy.deepcopy(self.base_minutes)
+        minutes["participants"].append(
+            {"name": "李娜", "role": None, "aliases": [], "evidence": [{"quote": "购物车还差联调", "line_no": 5}]}
+        )
+        minutes["todos"][0]["assignee"] = "李娜"
+
+        normalized, report = self._validate(minutes)
+        result = partition_confirmed_and_unresolved(normalized, report, repair_attempted=False)
+
+        self.assertIsNone(result["todos"][0]["assignee"])
+        codes = {code for item in result["quality"]["unresolved"] for code in item["issue_codes"]}
+        self.assertIn("OWNER_EVIDENCE_MISSING", codes)
+
+    def test_missing_meeting_date_without_due_raw_nulls_unverifiable_due_date(self) -> None:
+        parsed = parse_transcript("讨论\n下周发布原型。", source_name="missing-date.txt")
+        minutes = {
+            "meta": {"meeting_id": "missing-date", "title": "缺日期", "date": None},
+            "participants": [],
+            "key_points": [],
+            "todos": [
+                {
+                    "task": "发布原型",
+                    "assignee": None,
+                    "due_date": "2026-07-13",
+                    "due_raw": None,
+                    "evidence": [{"quote": "下周发布原型", "line_no": 2}],
+                }
+            ],
+            "decisions": [],
+            "quality": {"warnings": [], "unresolved": []},
+        }
+
+        normalized, report = normalize_and_validate_minutes(
+            minutes,
+            raw_text=parsed.raw_text,
+            utterances=parsed.utterances,
+            meeting_date=None,
+        )
+        result = partition_confirmed_and_unresolved(normalized, report, repair_attempted=False)
+
+        self.assertIsNone(result["todos"][0]["due_date"])
+        codes = {code for item in result["quality"]["unresolved"] for code in item["issue_codes"]}
+        self.assertIn("DATE_UNVERIFIABLE", codes)
+
 
 class _BrokenEvidenceRunner(AgentRunner):
     def __init__(self, **kwargs) -> None:
@@ -256,7 +303,38 @@ class _BrokenEvidenceRunner(AgentRunner):
     def _validate(self, draft, parsed):
         if not self._mutated:
             draft = {**draft, "todos": [dict(item) for item in draft["todos"]]}
+            draft["todos"][0]["evidence"] = [
+                {"quote": "我明天把登录超时修复上到测试环境", "line_no": 4, "char_start": 0, "char_end": 1}
+            ]
+            self._mutated = True
+        return super()._validate(draft, parsed)
+
+
+class _SourceLessEvidenceRunner(AgentRunner):
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._mutated = False
+
+    def _validate(self, draft, parsed):
+        if not self._mutated:
+            draft = {**draft, "todos": [dict(item) for item in draft["todos"]]}
             draft["todos"][0]["evidence"] = []
+            self._mutated = True
+        return super()._validate(draft, parsed)
+
+
+class _VirtualTodoEvidenceRunner(AgentRunner):
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._mutated = False
+
+    def _validate(self, draft, parsed):
+        if not self._mutated:
+            draft = {**draft, "todos": [dict(item) for item in draft["todos"]]}
+            draft["todos"][0]["task"] = "编写无关发布公告"
+            draft["todos"][0]["evidence"] = [
+                {"quote": "我明天把登录超时修复上到测试环境", "line_no": 4, "char_start": 0, "char_end": 1}
+            ]
             self._mutated = True
         return super()._validate(draft, parsed)
 
@@ -327,6 +405,85 @@ class SliceThreeStateMachineTests(unittest.TestCase):
         self.assertIn("REPAIR_FAILED", {error["code"] for error in result.errors})
         states = [entry["state"] for entry in result.trace.entries if entry["stage"] == "agent.state"]
         self.assertEqual(states.count("REPAIR"), 1)
+
+    def test_sourceless_evidence_skips_repair_and_enters_unresolved(self) -> None:
+        calls: list[dict] = []
+
+        def repairer(request: dict) -> dict:
+            calls.append(request)
+            return {"patches": []}
+
+        result = _SourceLessEvidenceRunner(repairer=repairer).run(LEGACY_TEXT, source_name="sourceless.txt", fake=True)
+
+        self.assertEqual(calls, [])
+        self.assertEqual(result.repair_count, 0)
+        self.assertEqual(result.state, AgentState.HUMAN_REVIEW)
+        self.assertEqual(result.artifacts["repair_request"]["items"], [])
+        states = [entry["state"] for entry in result.trace.entries if entry["stage"] == "agent.state"]
+        self.assertNotIn("REPAIR", states)
+
+    def test_virtual_item_cannot_use_irrelevant_quote_as_repair_evidence(self) -> None:
+        calls: list[dict] = []
+
+        def repairer(request: dict) -> dict:
+            calls.append(request)
+            source = request["items"][0]["source_window"][0]
+            return {"patches": [{"item_id": request["items"][0]["item_id"], "evidence": [{"quote": source["text"], "line_no": source["line_no"]}]}]}
+
+        result = _VirtualTodoEvidenceRunner(repairer=repairer).run(LEGACY_TEXT, source_name="virtual.txt", fake=True)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result.repair_count, 1)
+        self.assertEqual(result.state, AgentState.HUMAN_REVIEW)
+        self.assertNotIn("编写无关发布公告", [todo["task"] for todo in result.minutes["todos"]])
+        rejected = result.artifacts["repair_result"]["rejected"]
+        self.assertIn("REPAIR_EVIDENCE_UNGROUNDED", {item["code"] for item in rejected})
+
+    def test_full_context_section_failure_is_isolated(self) -> None:
+        original = extractor_module._extract_one
+
+        def fail_decisions(task_name, *args, **kwargs):
+            if task_name == "decisions":
+                raise RuntimeError("decision extractor unavailable")
+            return original(task_name, *args, **kwargs)
+
+        with patch("pipeline.extractors._extract_one", side_effect=fail_decisions):
+            result = AgentRunner().run(LEGACY_TEXT, source_name="full-failure.txt", fake=True)
+
+        self.assertEqual(result.state, AgentState.HUMAN_REVIEW)
+        self.assertTrue(result.minutes["todos"])
+        self.assertTrue(result.minutes["key_points"])
+        self.assertEqual(result.minutes["decisions"], [])
+        unresolved = [item for item in result.minutes["quality"]["unresolved"] if item["section"] == "decisions"]
+        self.assertEqual(unresolved[0]["issue_codes"], ["EXTRACTOR_FAILED"])
+
+    def test_segmented_section_failure_is_isolated(self) -> None:
+        original = extractor_module._extract_one
+        config = AgentConfig(full_context_token_threshold=1, segment_target_tokens=20, segment_overlap_utterances=1)
+
+        def fail_key_points(task_name, *args, **kwargs):
+            if task_name == "key_points":
+                raise RuntimeError("key point extractor unavailable")
+            return original(task_name, *args, **kwargs)
+
+        with patch("pipeline.extractors._extract_one", side_effect=fail_key_points):
+            result = AgentRunner(config=config).run(LEGACY_TEXT, source_name="segmented-failure.txt", fake=True)
+
+        self.assertEqual(result.route.route, "segmented")
+        self.assertEqual(result.state, AgentState.HUMAN_REVIEW)
+        self.assertTrue(result.minutes["todos"])
+        self.assertTrue(result.minutes["decisions"])
+        self.assertEqual(result.minutes["key_points"], [])
+        unresolved = [item for item in result.minutes["quality"]["unresolved"] if item["section"] == "key_points"]
+        self.assertEqual(unresolved[0]["issue_codes"], ["EXTRACTOR_FAILED"])
+
+    def test_all_extractor_sections_failed_is_terminal_failed(self) -> None:
+        with patch("pipeline.extractors._extract_one", side_effect=RuntimeError("all unavailable")):
+            result = AgentRunner().run(LEGACY_TEXT, source_name="all-failure.txt", fake=True)
+
+        self.assertEqual(result.state, AgentState.FAILED)
+        self.assertIsNone(result.minutes)
+        self.assertIn("EXTRACTION_ALL_SECTIONS_FAILED", {error["code"] for error in result.errors})
 
     def test_empty_input_fails_before_extract(self) -> None:
         result = AgentRunner().run("   ", source_name="empty.txt", fake=True)

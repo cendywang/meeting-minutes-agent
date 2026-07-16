@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 from typing import Any
 
 from .common import clip_quote, detect_due_raw, is_noise, quote_around, safe_evidence
@@ -11,35 +12,61 @@ from .preprocess import render_segment
 from .trace import TraceRecorder
 
 
+@dataclass(frozen=True)
+class ExtractionFailure:
+    section: str
+    segment_id: str | None
+    message: str
+
+
+@dataclass
+class ExtractionBatch:
+    todos: list[dict[str, Any]] = field(default_factory=list)
+    decisions: list[dict[str, Any]] = field(default_factory=list)
+    key_points: list[dict[str, Any]] = field(default_factory=list)
+    failures: list[ExtractionFailure] = field(default_factory=list)
+    successful_sections: set[str] = field(default_factory=set)
+
+    @property
+    def all_sections_failed(self) -> bool:
+        return not self.successful_sections
+
+
 def extract_all(
     segments: list[dict[str, Any]],
     *,
     fake: bool,
     trace: TraceRecorder | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    todos: list[dict[str, Any]] = []
-    decisions: list[dict[str, Any]] = []
-    key_points: list[dict[str, Any]] = []
+    """Legacy segmented extractor contract.
 
-    tasks: list[tuple[str, dict[str, Any]]] = []
+    The V1 baseline expects extractor failures to raise. Agent M0.1 uses
+    ``extract_all_isolated`` instead so it can preserve successful sections.
+    """
+
+    batch = extract_all_isolated(segments, fake=fake, trace=trace)
+    _raise_first_failure(batch)
+    return batch.todos, batch.decisions, batch.key_points
+
+
+def extract_all_isolated(
+    segments: list[dict[str, Any]],
+    *,
+    fake: bool,
+    trace: TraceRecorder | None = None,
+) -> ExtractionBatch:
+    """Run segmented extractors independently and retain section failures."""
+
+    tasks: list[tuple[str, dict[str, Any], str | None]] = []
     for segment in segments:
-        tasks.extend([("todos", segment), ("decisions", segment), ("key_points", segment)])
-
-    with ThreadPoolExecutor(max_workers=6) as executor:
-        future_map = {
-            executor.submit(_extract_one, task_name, segment, fake=fake, trace=trace): task_name
-            for task_name, segment in tasks
-        }
-        for future in as_completed(future_map):
-            task_name = future_map[future]
-            result = future.result()
-            if task_name == "todos":
-                todos.extend(result)
-            elif task_name == "decisions":
-                decisions.extend(result)
-            else:
-                key_points.extend(result)
-    return todos, decisions, key_points
+        tasks.extend(
+            [
+                ("todos", segment, None),
+                ("decisions", segment, None),
+                ("key_points", segment, None),
+            ]
+        )
+    return _collect_extractions(tasks, fake=fake, trace=trace, max_workers=6)
 
 
 def extract_full_context(
@@ -54,24 +81,70 @@ def extract_full_context(
     The temporary context object is only the existing extractor's input shape.
     """
 
+    batch = extract_full_context_isolated(utterances, fake=fake, trace=trace)
+    _raise_first_failure(batch)
+    return batch.todos, batch.decisions, batch.key_points
+
+
+def extract_full_context_isolated(
+    utterances: list[dict[str, Any]],
+    *,
+    fake: bool,
+    trace: TraceRecorder | None = None,
+) -> ExtractionBatch:
+    """Broadcast full context while isolating each specialist extractor failure."""
+
     context = {"segment_id": None, "utterances": utterances, "char_count": sum(len(item["text"]) for item in utterances)}
-    tasks = ("todos", "decisions", "key_points")
-    results: dict[str, list[dict[str, Any]]] = {}
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    tasks = [
+        ("todos", context, "full_context.todos"),
+        ("decisions", context, "full_context.decisions"),
+        ("key_points", context, "full_context.key_points"),
+    ]
+    return _collect_extractions(tasks, fake=fake, trace=trace, max_workers=3)
+
+
+def _collect_extractions(
+    tasks: list[tuple[str, dict[str, Any], str | None]],
+    *,
+    fake: bool,
+    trace: TraceRecorder | None,
+    max_workers: int,
+) -> ExtractionBatch:
+    batch = ExtractionBatch()
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
         future_map = {
-            executor.submit(
-                _extract_one,
-                task_name,
-                context,
-                fake=fake,
-                trace=trace,
-                stage_name=f"full_context.{task_name}",
-            ): task_name
-            for task_name in tasks
+            executor.submit(_extract_one, task_name, segment, fake=fake, trace=trace, stage_name=stage_name): (task_name, segment)
+            for task_name, segment, stage_name in tasks
         }
         for future in as_completed(future_map):
-            results[future_map[future]] = future.result()
-    return results.get("todos", []), results.get("decisions", []), results.get("key_points", [])
+            task_name, segment = future_map[future]
+            try:
+                result = future.result()
+            except Exception as exc:  # noqa: BLE001 - section failures are Agent-visible data
+                batch.failures.append(
+                    ExtractionFailure(
+                        section=task_name,
+                        segment_id=segment.get("segment_id"),
+                        message=str(exc),
+                    )
+                )
+                continue
+            batch.successful_sections.add(task_name)
+            if task_name == "todos":
+                batch.todos.extend(result)
+            elif task_name == "decisions":
+                batch.decisions.extend(result)
+            else:
+                batch.key_points.extend(result)
+    return batch
+
+
+def _raise_first_failure(batch: ExtractionBatch) -> None:
+    if not batch.failures:
+        return
+    failure = batch.failures[0]
+    scope = f" segment {failure.segment_id}" if failure.segment_id else ""
+    raise RuntimeError(f"extract {failure.section}{scope} failed: {failure.message}")
 
 
 def _extract_one(
