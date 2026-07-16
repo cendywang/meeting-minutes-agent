@@ -38,6 +38,11 @@ class FixedResultService:
         return self.result
 
 
+class ExplodingService:
+    def run_text(self, *args, **kwargs) -> AgentRunResult:
+        raise RuntimeError("Bearer sk-web-adapter-secret request failed")
+
+
 def _fixed_result(state: AgentState, minutes: dict | None) -> AgentRunResult:
     trace = TraceRecorder()
     trace.add("agent.state", extra={"state": state.value})
@@ -80,9 +85,16 @@ class WebInputTests(unittest.TestCase):
             self.assertEqual(
                 client.post(
                     "/runs",
-                    files={"file": ("bom.txt", ("\ufeff" + "😀" * 20).encode("utf-8"), "text/plain")},
+                    files={"file": ("bom.txt", ("\ufeff" + "x" * 20).encode("utf-8"), "text/plain")},
                 ).status_code,
                 202,
+            )
+            self.assertEqual(
+                client.post(
+                    "/runs",
+                    files={"file": ("bom-only.txt", "\ufeff".encode("utf-8"), "text/plain")},
+                ).status_code,
+                422,
             )
 
     def test_export_filename_uses_a_safe_stem(self) -> None:
@@ -114,6 +126,7 @@ class WebRunTests(unittest.TestCase):
             payload = created.json()
             status = self._wait_for_terminal(client, payload["run_id"])
             self.assertEqual(status["terminal_state"], "COMPLETE")
+            self.assertIsNone(status["error"])
             self.assertIn("INGEST", status["states"])
             self.assertIn("VALIDATE", status["states"])
 
@@ -218,6 +231,24 @@ class WebRunTests(unittest.TestCase):
         self.assertEqual(export.status_code, 409)
         self.assertEqual(export.json()["detail"]["code"], "MODEL_ERROR")
         self.assertNotIn("sk-secret-token", export.json()["detail"]["message"])
+
+    def test_adapter_failure_uses_the_same_safe_error_for_status_page_and_export(self) -> None:
+        app = create_app(service_factory=ExplodingService, fake=True)
+        with TestClient(app) as client:
+            created = client.post("/runs", data={"transcript": TRANSCRIPT})
+            status = self._wait_for_terminal(client, created.json()["run_id"])
+            page = client.get(created.json()["result_url"])
+            export = client.get(f"/runs/{created.json()['run_id']}/export/json")
+
+        expected_error = {"code": "AGENT_FAILED", "message": "Bearer [redacted] request failed"}
+        self.assertEqual(status["terminal_state"], "FAILED")
+        self.assertEqual(status["error"], expected_error)
+        self.assertNotIn("sk-web-adapter-secret", str(status))
+        self.assertIn(expected_error["code"], page.text)
+        self.assertIn(expected_error["message"], page.text)
+        self.assertNotIn("sk-web-adapter-secret", page.text)
+        self.assertEqual(export.status_code, 409)
+        self.assertEqual(export.json()["detail"], expected_error)
 
     def test_canonical_input_keeps_bom_crlf_evidence_offsets_and_duplicate_occurrence(self) -> None:
         supplied_transcript = "\ufeff会议：坐标测试\r\n日期：2026-07-06\r\n---\r\n同一句需要定位。\r\n同一句需要定位。\r\n"

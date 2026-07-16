@@ -168,11 +168,12 @@ def create_app(
         run = _get_run(store, run_id)
         with run.lock:
             terminal_state = run.result.state.value if run.result else ("FAILED" if run.status == "failed" else None)
+            errors = run.result.errors if run.result else []
             return {
                 "status": run.status,
                 "states": run.state_events(),
                 "terminal_state": terminal_state,
-                "error": run.error,
+                "error": _safe_agent_error(errors, run.error) if terminal_state == "FAILED" else None,
             }
 
     @app.get("/runs/{run_id}", response_class=HTMLResponse)
