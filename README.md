@@ -1,5 +1,29 @@
 # 会议纪要提取系统 PoC
 
+> **v0.1.0 Technical Preview**
+
+一个把会议转写转换为带可定位原文证据的结构化纪要的有界 Agent PoC。
+
+M0 已具备 Context Router、`full_context` / `segmented` 抽取、strict evidence 校验、未知 owner/date 不猜测、
+全局最多一次 Repair 与 unresolved 隔离；M0.5 已具备只读本地 Web Demo、evidence 定位和 JSON/Markdown
+下载。它是技术预览，不是生产级系统。
+
+Web UI 截图/GIF 占位路径：`docs/assets/v010-web-preview.gif`（发布前按
+[`docs/14-m05-demo-recording.md`](docs/14-m05-demo-recording.md) 替换为仅含内置 demo 的录屏产物）。
+
+## 三步快速启动
+
+1. `python3 -m venv .venv && source .venv/bin/activate`
+2. `pip install -r requirements.txt`
+3. `python3 -m web.app`，然后打开 `http://127.0.0.1:8000`
+
+Web 默认运行 fake 模式，无需 API Key；也可执行
+`python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo` 查看 CLI 输出。
+
+fake V2 的 `10/15` 仅代表 mock 数据上的确定性结构回归，**不代表真实质量**。当前记录的真实 V2 基线仍为
+`7/15`；M1 的真实 `12/15` 目标尚未执行。本项目不应被视为生产级系统或公网部署方案。更多发布边界见
+[`docs/15-v010-release-notes.md`](docs/15-v010-release-notes.md)。
+
 这是一个从会议转写文本生成结构化会议纪要的 PoC。系统输入一份 `.txt` 转写，输出：
 
 - 参会人列表，并包含角色/职责信息；
