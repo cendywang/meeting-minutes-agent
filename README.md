@@ -1,41 +1,50 @@
-# 会议纪要提取系统 PoC
+# Meeting Minutes Agent
+
+[English](README.md) | [简体中文](README.zh-CN.md)
 
 > **v0.1.0 Technical Preview**
 
-一个把会议转写转换为带可定位原文证据的结构化纪要的有界 Agent PoC。
+A bounded, evidence-grounded Agent PoC that turns meeting transcripts into structured minutes. It is a local technical preview, not a production system.
 
-M0 已具备 Context Router、`full_context` / `segmented` 抽取、strict evidence 校验、未知 owner/date 不猜测、
-全局最多一次 Repair 与 unresolved 隔离；M0.5 已具备只读本地 Web Demo、evidence 定位和 JSON/Markdown
-下载。它是技术预览，不是生产级系统。
+M0 provides a configurable Context Router, `full_context` / `segmented` extraction, strict evidence validation, conservative unknown owner/date handling, one global Repair batch, and unresolved isolation. M0.5 adds a read-only local Web Demo with evidence navigation and JSON/Markdown downloads.
 
-Web UI 截图/GIF 占位路径：`docs/assets/v010-web-preview.gif`（发布前按
-[`docs/14-m05-demo-recording.md`](docs/14-m05-demo-recording.md) 替换为仅含内置 demo 的录屏产物）。
+## Web Preview
 
-## 三步快速启动
+<p align="center">
+  <img src="docs/assets/00.png" alt="Empty Meeting Minutes Agent input screen" width="100%">
+  <br>
+  <em>Paste a transcript, upload a UTF-8 TXT file, or load the built-in demo.</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/01.png" alt="Meeting Minutes Agent input screen with built-in demo transcript" width="100%">
+  <br>
+  <em>The built-in fake-mode demo is ready to run without an API key.</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/02.png" alt="Meeting Minutes Agent evidence-grounded minutes result" width="100%">
+  <br>
+  <em>Confirmed minutes and their source evidence are shown alongside the canonical transcript.</em>
+</p>
+
+## Quick Start
 
 1. `python3 -m venv .venv && source .venv/bin/activate`
 2. `pip install -r requirements.txt`
-3. `python3 -m web.app`，然后打开 `http://127.0.0.1:8000`
+3. `python3 -m web.app`, then open `http://127.0.0.1:8000`
 
-Web 默认运行 fake 模式，无需 API Key；也可执行
-`python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo` 查看 CLI 输出。
+The Web Demo starts in fake mode and requires no API key. To run the CLI instead:
 
-fake V2 的 `10/15` 仅代表 mock 数据上的确定性结构回归，**不代表真实质量**。当前记录的真实 V2 基线仍为
-`7/15`；M1 的真实 `12/15` 目标尚未执行。本项目不应被视为生产级系统或公网部署方案。更多发布边界见
-[`docs/15-v010-release-notes.md`](docs/15-v010-release-notes.md)。
+```bash
+python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
+```
 
-这是一个从会议转写文本生成结构化会议纪要的 PoC。系统输入一份 `.txt` 转写，输出：
+The fake V2 score of `10/15` is a deterministic structural-regression result on mock data, **not real-model quality**. The recorded real V2 baseline remains `7/15`; the M1 real-model `12/15` target has not been run. This repository is not a production-grade or public-deployment solution. See [v0.1.0 release notes](docs/15-v010-release-notes.md) for scope and limits.
 
-- 参会人列表，并包含角色/职责信息；
-- 关键讨论要点，用于还原会议重点；
-- 待办事项，并标注负责人、截止时间和原文证据；
-- 决策结论，沉淀明确的会议结果。
+## CLI Usage
 
-项目重点不是做一个单 prompt demo，而是验证一套可解释、可评测的会议纪要抽取管道：V2 采用多阶段处理，和 V1 单次 LLM 调用做对照，并用 golden 数据、trap 断言、trace 和防过拟合哨兵来评估结果可信度。
-
-## 快速开始
-
-建议使用项目自己的虚拟环境。当前代码需要 Python 3，本机 `python` 若指向 Python 2，请使用 `python3` 或 `.venv/bin/python`。
+The project requires Python 3. If `python` points to Python 2, use `python3` or `.venv/bin/python`.
 
 ```bash
 python3 -m venv .venv
@@ -43,58 +52,51 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-零成本 fake 模式跑一个会议：
+Run one meeting in zero-cost fake mode:
 
 ```bash
 python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
 ```
 
-生成结果：
+Generated outputs:
 
 ```text
-out/demo/standup_meeting.minutes.md      # 给人看的最终纪要
-out/demo/standup_meeting.minutes.json    # 给系统消费的结构化结果
-out/demo/standup_meeting.trace.jsonl     # 阶段耗时、LLM/fake 调用、token 估算
+out/demo/standup_meeting.minutes.md      # Human-readable final minutes
+out/demo/standup_meeting.minutes.json    # Structured output for systems
+out/demo/standup_meeting.trace.jsonl     # Stage timings, LLM/fake calls, token estimates
 ```
 
-查看每个阶段的中间产物：
+Inspect intermediate artifacts:
 
 ```bash
 python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo --debug-artifacts
 ```
 
-会额外生成 `out/demo/standup_meeting.debug/`，包含 `01_preprocess.json` 到 `07_final_minutes.md` 以及 `99_trace.jsonl`。
+This also creates `out/demo/standup_meeting.debug/`, containing `01_preprocess.json` through `07_final_minutes.md` and `99_trace.jsonl`.
 
 ## Web Technical Preview
 
-M0.5 提供一个只读的本地 Web Demo。它直接调用现有 `AgentService`，不会复制抽取流程，也不提供编辑、
-人工补 evidence、revision 或数据持久化。
-
-安装依赖并激活前述虚拟环境后，一条命令启动：
+M0.5 is a read-only local Web Demo. It calls the existing `AgentService` rather than duplicating the extraction flow, and deliberately does not provide editing, manual evidence, revision history, or persistence.
 
 ```bash
 python3 -m web.app
 ```
 
-默认只监听 `127.0.0.1:8000`。打开 `http://127.0.0.1:8000` 后可以：
+It listens on `127.0.0.1:8000` by default. The UI supports:
 
-- 粘贴会议转写，或上传 UTF-8 `.txt`；
-- 使用“加载内置 Demo”查看仓库自带的 `mock_data/standup_meeting.txt`；
-- 查看真实 Agent trace 中的阶段、route、终态和 Repair 次数；
-- 在原文/纪要双栏中点击 confirmed item 的来源，按最终 `char_start`/`char_end` 高亮原文；
-- 单独查看 unresolved，并下载当前运行的 JSON 或 Markdown。下载不会重新执行 Agent。
+- Pasting a transcript or uploading a UTF-8 `.txt` file.
+- Loading `mock_data/standup_meeting.txt` as a built-in demo.
+- Viewing actual Agent trace states, route, terminal state, and Repair count.
+- Clicking a confirmed item's source to highlight the final `char_start` / `char_end` occurrence in the transcript.
+- Viewing unresolved items separately and downloading JSON or Markdown without another Agent run.
 
-Web 默认使用 fake 模式，确保没有 `.env` 时也可本地演示。真实模式需明确设置
-`MEETING_WEB_FAKE=false` 并配置“真实 LLM 模式”所需环境变量。输入不会被截断；Web 会先去除 UTF-8 BOM
-并把 CRLF/CR 规范为 LF，再按该 canonical 文本检查默认 120000 字符上限（可通过
-`MEETING_WEB_MAX_TRANSCRIPT_CHARS` 配置）。上传时另有同等规模的 UTF-8 字节读取保护，不影响最终字符
-限制。端口可通过 `MEETING_WEB_PORT` 配置。
+The Web Demo defaults to fake mode, so it works without `.env`. To use a real model, explicitly set `MEETING_WEB_FAKE=false` and configure the real-model environment variables. Input is never silently truncated: the Web layer removes a UTF-8 BOM and normalizes CRLF/CR to LF, then checks the canonical text against the default 120000-character limit. Set `MEETING_WEB_MAX_TRANSCRIPT_CHARS` to change that limit; set `MEETING_WEB_PORT` to change the port.
 
-30–60 秒录制脚本和本地录屏说明见 `docs/14-m05-demo-recording.md`。
+The 30–60 second recording script and local capture guidance are in [docs/14-m05-demo-recording.md](docs/14-m05-demo-recording.md).
 
-## 真实 LLM 模式
+## Real LLM Mode
 
-真实模式读取项目根目录 `.env`。示例：
+Real mode reads `.env` from the repository root. Example:
 
 ```env
 OPENAI_API_KEY=...
@@ -103,7 +105,7 @@ OPENAI_MODEL=...
 OPENAI_TIMEOUT=90
 ```
 
-也可以区分小/大模型：
+You may also configure separate small and large models:
 
 ```env
 MODEL_SMALL=...
@@ -111,89 +113,61 @@ MODEL_LARGE=...
 REASONING_SPLIT=true
 ```
 
-运行真实模式：
-
 ```bash
 python3 -m pipeline.run mock_data/standup_meeting.txt --out out/demo_real
 ```
 
-真实 LLM 输出存在非确定性，偶发格式错误或质量波动属于需要工程加固的范围；报告应以当前重新跑出的结果为准。
+Real LLM output is non-deterministic; reports should be based on a fresh run with a fixed model and configuration.
 
-## 评测
+## Evaluation
 
-三份 mock 数据位于 `mock_data/`：
-
-- `standup_meeting.txt`
-- `review_meeting.txt`
-- `brainstorm_meeting.txt`
-
-每份都有对应 golden 标注。评测会同时检查结构化指标和预设 trap。
-
-fake 结构回归 + V1/V2 对照：
+The three mock meetings are in `mock_data/`: `standup_meeting.txt`, `review_meeting.txt`, and `brainstorm_meeting.txt`. Each has a golden annotation. Evaluation checks structured metrics and predefined traps.
 
 ```bash
+# Fake structural regression with a V1/V2 comparison
 python3 -m evals.run --all --fake --compare-v1 --out out/eval_check
-```
 
-带防过拟合哨兵：
-
-```bash
+# Renamed-input anti-overfitting sentinel
 python3 -m evals.run --all --fake --compare-v1 --sentinel --out out/eval_check_clean
-```
 
-真实 LLM 评测：
-
-```bash
+# Real-model evaluation
 python3 -m evals.run --all --compare-v1 --out out/eval_real_clean
 ```
 
-评测报告：
+- `evals/REPORT.md`: V1/V2 metrics, traps, costs, and failure analysis.
+- `evals/SENTINEL.md`: sentinel specification for filename and meeting-ID dependence.
 
-- `evals/REPORT.md`：主评测报告，包含 V1/V2 指标、trap、成本和失败分析；
-- `evals/SENTINEL.md`：防过拟合哨兵说明，用于检查结果是否依赖样例文件名或 meeting_id。
+Latest recorded fake evaluation: V1 traps `2/15`, V2 traps `10/15`, all renamed-input sentinel cases have `trap_delta=0` and `todo_F1_delta=0.00`, and all V2 outputs pass evidence-substring validation.
 
-最近一次 fake 评测结论：
+Latest recorded real LLM evaluation: V1 traps `3/15`, V2 traps `7/15`, and all V2 outputs pass evidence-substring validation.
 
-- V1 trap：2/15；
-- V2 trap：10/15；
-- `--sentinel` 改名哨兵：三场景 `trap_delta=0`、`todo_F1_delta=0.00`；
-- 三场景 V2 输出均通过 evidence 子串校验。
+Fake mode is for structural regression only and does not represent real LLM extraction quality. Real-mode results depend on the `.env` model configuration and model stability.
 
-最近一次真实 LLM 评测结论：
-
-- V1 trap：3/15；
-- V2 trap：7/15；
-- 三场景 V2 输出均通过 evidence 子串校验。
-
-fake 模式用于结构回归，不代表真实 LLM 抽取质量。真实模式结果受 `.env` 模型配置和模型输出稳定性影响。
-
-## 架构
-
-V2 管道分为六个阶段：
+## Architecture
 
 ```text
-预处理 -> Roster -> Map -> Reduce/Reconcile -> Validate -> Assemble
+Preprocess -> Roster -> Map -> Reduce/Reconcile -> Validate -> Assemble
 ```
 
-- `Preprocess`：解析会议标题、日期、说话人标签，生成 utterances 和 segments；
-- `Roster`：抽取参会人、别名、角色/职责；
-- `Map`：按 segment 抽取待办、决策、关键要点候选；
-- `Reduce/Reconcile`：跨 segment 去重、归并、规整负责人和日期；
-- `Validate`：校验 schema 和 evidence，过滤无法回指原文的内容；
-- `Assemble`：输出最终 JSON、Markdown 和 trace。
+- `Preprocess`: parses title, date, and speaker labels into utterances and segments.
+- `Roster`: extracts participants, aliases, and roles/responsibilities.
+- `Map`: extracts candidate todos, decisions, and key points per segment.
+- `Reduce/Reconcile`: deduplicates and normalizes candidates across segments, including owners and dates.
+- `Validate`: checks schema and evidence, filtering output that cannot be traced to the source.
+- `Assemble`: emits final JSON, Markdown, and trace output.
 
-核心约束：无 evidence 不产出。每条待办、决策、要点都必须带原文精确子串引用，用于降低幻觉风险并支持结果审计。
+Core invariant: no evidence, no output. Every todo, decision, and key point must contain an exact source substring to limit hallucinations and support auditing.
 
-## 目录结构
+## Repository Layout
 
 ```text
-pipeline/      # V2 管道、V1 baseline、LLM 封装、输出组装
-meeting_agent/ # 有界 Agent Core、Router、Repair 与独立导出
-web/           # M0.5 FastAPI/Jinja/原生 JavaScript 只读 Demo
-evals/         # golden 对齐、trap 断言、评测报告生成
-mock_data/     # 三个测试会议和 golden 标注
-docs/          # 架构、数据结构、模块规格、评测协议、使用说明
+pipeline/      # V2 pipeline, V1 baseline, LLM wrapper, and output assembly
+meeting_agent/ # Bounded Agent Core, Router, Repair, and independent export
+web/           # M0.5 FastAPI/Jinja/vanilla-JavaScript read-only Demo
+evals/         # Golden alignment, trap assertions, and report generation
+mock_data/     # Three test meetings and golden annotations
+docs/          # Architecture, contracts, specifications, evaluation protocol, and usage
 requirements.txt
 ```
 
-更完整的使用说明见 `docs/07-usage.md`。设计背景和模块细节见 `docs/01-v1-analysis.md` 到 `docs/06-milestones.md`。
+For detailed usage, see [docs/07-usage.md](docs/07-usage.md). Background and module details are in [docs/01-v1-analysis.md](docs/01-v1-analysis.md) through [docs/06-milestones.md](docs/06-milestones.md).
