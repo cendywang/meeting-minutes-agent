@@ -5,7 +5,7 @@
 ## 1. 环境准备
 
 ```bash
-cd /Users/cendy/Developer/meeting-minutes-poc
+cd /Users/cendy/Developer/meeting-minutes-agent
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
