@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-[![Tests](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml/badge.svg)](https://github.com/cendywang/meeting-minutes-poc/actions/workflows/tests.yml)
+[![Tests](https://github.com/cendywang/meeting-minutes-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/cendywang/meeting-minutes-agent/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-v0.1.0-0f766e.svg)](docs/15-v010-release-notes.md)
 
