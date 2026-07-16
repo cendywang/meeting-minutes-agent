@@ -31,7 +31,7 @@ def preprocess_text(
     speaker_label and text, while Agent M0 uses the canonical raw text coordinates.
     """
 
-    raw_text = _canonical_text(text)
+    raw_text = canonicalize_transcript_text(text)
     lines = raw_text.split("\n")
     title, meeting_date, body_start = _parse_headers(lines, source_name, strict_legacy_headers)
     line_records = _line_records(raw_text)
@@ -193,7 +193,13 @@ def _line_records(raw_text: str) -> list[dict[str, Any]]:
     return records
 
 
-def _canonical_text(text: str) -> str:
+def canonicalize_transcript_text(text: str) -> str:
+    """Return the sole transcript representation used for source coordinates.
+
+    This stays deliberately narrow: it removes UTF-8 BOM markers and normalizes
+    line endings, but never trims or folds user-provided whitespace.
+    """
+
     return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
 

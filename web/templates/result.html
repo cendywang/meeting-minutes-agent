@@ -37,7 +37,8 @@
     {% if not minutes %}
     <section class="failure-panel">
       <h2>运行未完成</h2>
-      <p>{{ error }}</p>
+      <p><strong>{{ error.code }}</strong></p>
+      <p>{{ error.message }}</p>
       <a class="primary-button" href="/">返回输入</a>
     </section>
     {% else %}

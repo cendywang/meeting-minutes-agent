@@ -61,8 +61,10 @@ python3 -m web.app
 - 单独查看 unresolved，并下载当前运行的 JSON 或 Markdown。下载不会重新执行 Agent。
 
 Web 默认使用 fake 模式，确保没有 `.env` 时也可本地演示。真实模式需明确设置
-`MEETING_WEB_FAKE=false` 并配置“真实 LLM 模式”所需环境变量。输入不会被截断；默认上限为
-120000 字符，可通过 `MEETING_WEB_MAX_TRANSCRIPT_CHARS` 配置。端口可通过 `MEETING_WEB_PORT` 配置。
+`MEETING_WEB_FAKE=false` 并配置“真实 LLM 模式”所需环境变量。输入不会被截断；Web 会先去除 UTF-8 BOM
+并把 CRLF/CR 规范为 LF，再按该 canonical 文本检查默认 120000 字符上限（可通过
+`MEETING_WEB_MAX_TRANSCRIPT_CHARS` 配置）。上传时另有同等规模的 UTF-8 字节读取保护，不影响最终字符
+限制。端口可通过 `MEETING_WEB_PORT` 配置。
 
 30–60 秒录制脚本和本地录屏说明见 `docs/14-m05-demo-recording.md`。
 

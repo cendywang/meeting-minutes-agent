@@ -6,7 +6,8 @@ import unittest
 from fastapi.testclient import TestClient
 
 from meeting_agent.contracts import AgentRunResult, AgentState
-from meeting_agent.service import AgentService
+from meeting_agent.service import AgentService, export_minutes
+from pipeline.preprocess import canonicalize_transcript_text
 from pipeline.trace import TraceRecorder
 from web.app import create_app
 
@@ -75,6 +76,21 @@ class WebInputTests(unittest.TestCase):
                 422,
             )
             self.assertEqual(client.post("/runs", data={"transcript": "x" * 21}).status_code, 413)
+            self.assertEqual(client.post("/runs", data={"transcript": "\ufeff" + "x" * 20}).status_code, 202)
+            self.assertEqual(
+                client.post(
+                    "/runs",
+                    files={"file": ("bom.txt", ("\ufeff" + "😀" * 20).encode("utf-8"), "text/plain")},
+                ).status_code,
+                202,
+            )
+
+    def test_export_filename_uses_a_safe_stem(self) -> None:
+        minutes = {"meta": {"meeting_id": "../../unsafe meeting?"}}
+
+        artifact = export_minutes(minutes, "json")
+
+        self.assertEqual(artifact.filename, "unsafe_meeting.minutes.json")
 
 
 class WebRunTests(unittest.TestCase):
@@ -169,10 +185,43 @@ class WebRunTests(unittest.TestCase):
             self._wait_for_terminal(client, created.json()["run_id"])
             page = client.get(created.json()["result_url"])
             self.assertIn("运行未完成", page.text)
-            self.assertEqual(client.get(f"/runs/{created.json()['run_id']}/export/json").status_code, 409)
+            self.assertIn("TEST_FAILURE", page.text)
+            self.assertIn("测试终态", page.text)
+            self.assertNotIn('id="transcript"', page.text)
+            export = client.get(f"/runs/{created.json()['run_id']}/export/json")
+            self.assertEqual(export.status_code, 409)
+            self.assertEqual(export.json()["detail"]["code"], "TEST_FAILURE")
+            self.assertEqual(export.json()["detail"]["message"], "测试终态")
 
-    def test_duplicate_quote_uses_evidence_span_not_quote_search(self) -> None:
-        transcript = "同一句需要定位。\n同一句需要定位。\n"
+    def test_failed_agent_result_uses_safe_error_without_adapter_exception(self) -> None:
+        failed_result = AgentRunResult(
+            state=AgentState.FAILED,
+            minutes={"meta": {"meeting_id": "must-not-render"}},
+            trace=TraceRecorder(),
+            route=None,
+            context_analysis=None,
+            repair_count=0,
+            errors=[{"code": "model error", "message": "Bearer sk-secret-token request failed"}],
+            artifacts={},
+        )
+        app = create_app(service_factory=lambda: FixedResultService(failed_result), fake=True)
+        with TestClient(app) as client:
+            created = client.post("/runs", data={"transcript": TRANSCRIPT})
+            self._wait_for_terminal(client, created.json()["run_id"])
+            page = client.get(created.json()["result_url"])
+            export = client.get(f"/runs/{created.json()['run_id']}/export/markdown")
+
+        self.assertIn("MODEL_ERROR", page.text)
+        self.assertIn("Bearer [redacted]", page.text)
+        self.assertNotIn("sk-secret-token", page.text)
+        self.assertNotIn("must-not-render", page.text)
+        self.assertEqual(export.status_code, 409)
+        self.assertEqual(export.json()["detail"]["code"], "MODEL_ERROR")
+        self.assertNotIn("sk-secret-token", export.json()["detail"]["message"])
+
+    def test_canonical_input_keeps_bom_crlf_evidence_offsets_and_duplicate_occurrence(self) -> None:
+        supplied_transcript = "\ufeff会议：坐标测试\r\n日期：2026-07-06\r\n---\r\n同一句需要定位。\r\n同一句需要定位。\r\n"
+        transcript = canonicalize_transcript_text(supplied_transcript)
         quote = "同一句需要定位"
         second_start = transcript.find(quote, transcript.find(quote) + 1)
         minutes = {
@@ -191,12 +240,20 @@ class WebRunTests(unittest.TestCase):
         }
         app = create_app(service_factory=lambda: FixedResultService(_fixed_result(AgentState.COMPLETE, minutes)), fake=True)
         with TestClient(app) as client:
-            created = client.post("/runs", data={"transcript": transcript})
+            created = client.post("/runs", files={"file": ("windows.txt", supplied_transcript.encode("utf-8"), "text/plain")})
             self._wait_for_terminal(client, created.json()["run_id"])
+            run = app.state.run_store.get(created.json()["run_id"])
             page = client.get(created.json()["result_url"])
+            frontend = client.get("/static/app.js").text
 
+        self.assertEqual(run.transcript, transcript)
+        self.assertNotIn("\ufeff", run.transcript)
+        self.assertNotIn("\r", run.transcript)
+        self.assertEqual(run.transcript[second_start : second_start + len(quote)], quote)
         self.assertIn(f'data-start="{second_start}"', page.text)
         self.assertIn(f'data-end="{second_start + len(quote)}"', page.text)
+        self.assertIn('id="raw-transcript"', page.text)
+        self.assertIn('Array.from(rawText).slice(start, end).join("")', frontend)
 
 
 if __name__ == "__main__":

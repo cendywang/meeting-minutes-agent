@@ -49,6 +49,7 @@ function setupHome() {
   const error = document.getElementById("input-error");
   const progress = document.getElementById("run-progress");
   const label = document.getElementById("progress-label");
+  const submitButton = document.getElementById("submit-run");
 
   fileInput.addEventListener("change", () => {
     selectedFile.textContent = fileInput.files[0] ? fileInput.files[0].name : "未选择文件";
@@ -66,11 +67,22 @@ function setupHome() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.hidden = true;
-    const response = await fetch("/runs", { method: "POST", body: new FormData(form) });
-    const payload = await response.json();
-    if (!response.ok) {
-      error.textContent = payload.detail || "无法开始运行";
+    submitButton.disabled = true;
+    let response;
+    let payload;
+    try {
+      response = await fetch("/runs", { method: "POST", body: new FormData(form) });
+      payload = await response.json();
+    } catch (requestError) {
+      error.textContent = "网络异常，未能开始运行";
       error.hidden = false;
+      submitButton.disabled = false;
+      return;
+    }
+    if (!response.ok) {
+      error.textContent = typeof payload.detail === "string" ? payload.detail : (payload.detail?.message || "无法开始运行");
+      error.hidden = false;
+      submitButton.disabled = false;
       return;
     }
     progress.hidden = false;
@@ -82,16 +94,26 @@ function setupHome() {
         window.clearInterval(timer);
         error.textContent = pollError.message;
         error.hidden = false;
+        submitButton.disabled = false;
       }
-    }, 160);
+    }, 500);
   });
 }
 
 function setupRunningPage() {
   if (!window.MEETING_RUN) return;
+  const error = document.getElementById("poll-error");
   const timer = window.setInterval(async () => {
-    if (await pollRun(window.MEETING_RUN.runId, window.MEETING_RUN.resultUrl, null)) window.clearInterval(timer);
-  }, 160);
+    try {
+      if (await pollRun(window.MEETING_RUN.runId, window.MEETING_RUN.resultUrl, null)) window.clearInterval(timer);
+    } catch (pollError) {
+      window.clearInterval(timer);
+      if (error) {
+        error.textContent = "网络异常，无法继续读取 Agent 运行状态";
+        error.hidden = false;
+      }
+    }
+  }, 500);
 }
 
 function setupTabs() {

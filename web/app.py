@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +17,7 @@ from fastapi.templating import Jinja2Templates
 
 from meeting_agent.contracts import AgentRunResult
 from meeting_agent.service import AgentService, export_minutes
+from pipeline.preprocess import canonicalize_transcript_text
 from pipeline.trace import TraceRecorder
 
 
@@ -23,20 +25,6 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 WEB_DIR = Path(__file__).resolve().parent
 DEMO_PATH = ROOT_DIR / "mock_data" / "standup_meeting.txt"
 DEFAULT_MAX_TRANSCRIPT_CHARS = 120_000
-ACTUAL_STATES = (
-    "INGEST",
-    "ANALYZE_CONTEXT",
-    "ROUTE",
-    "EXTRACT",
-    "RECONCILE",
-    "VALIDATE",
-    "REPAIR",
-    "COMPLETE",
-    "HUMAN_REVIEW",
-    "FAILED",
-)
-
-
 class WebTraceRecorder(TraceRecorder):
     """Existing trace format with a lock for status polling while a run is active."""
 
@@ -193,7 +181,8 @@ def create_app(
         with run.lock:
             if run.status in {"queued", "running"}:
                 return templates.TemplateResponse(request, "running.html", {"run": run})
-            if run.status == "failed" or run.result is None:
+            failed_result = run.result is not None and run.result.state.value == "FAILED"
+            if run.status == "failed" or run.result is None or failed_result:
                 return templates.TemplateResponse(
                     request,
                     "result.html",
@@ -202,7 +191,7 @@ def create_app(
                         "minutes": None,
                         "state_events": run.state_events(),
                         "terminal_state": "FAILED",
-                        "error": run.error or "Web adapter 未能完成运行",
+                        "error": _safe_agent_error(run.result.errors if run.result else [], run.error),
                         "raw_text": run.transcript,
                     },
                 )
@@ -223,8 +212,9 @@ def create_app(
     def export_run(run_id: str, format: str) -> Response:
         run = _get_run(store, run_id)
         with run.lock:
-            if run.result is None or run.result.minutes is None:
-                raise HTTPException(status_code=409, detail="FAILED 运行没有可导出的纪要")
+            if run.result is None or run.result.minutes is None or run.result.state.value == "FAILED":
+                errors = run.result.errors if run.result else []
+                raise HTTPException(status_code=409, detail=_safe_agent_error(errors, run.error))
             try:
                 artifact = export_minutes(run.result.minutes, format)
             except ValueError as exc:
@@ -239,7 +229,8 @@ def create_app(
 
 
 async def _read_input(transcript: str, file: UploadFile | None, max_chars: int) -> tuple[str, str]:
-    has_text = bool(transcript.strip())
+    pasted_canonical_text = canonicalize_transcript_text(transcript)
+    has_text = bool(pasted_canonical_text.strip())
     has_file = file is not None and bool(file.filename)
     if has_text and has_file:
         raise HTTPException(status_code=422, detail="请粘贴文本或上传 TXT，不能同时提交两者")
@@ -247,8 +238,9 @@ async def _read_input(transcript: str, file: UploadFile | None, max_chars: int) 
         assert file is not None
         if Path(file.filename or "").suffix.lower() != ".txt":
             raise HTTPException(status_code=422, detail="只接受 UTF-8 TXT 文件")
-        payload = await file.read(max_chars * 4 + 1)
-        if len(payload) > max_chars * 4:
+        upload_byte_guard = max_chars * 4 + len("\ufeff".encode("utf-8"))
+        payload = await file.read(upload_byte_guard + 1)
+        if len(payload) > upload_byte_guard:
             raise HTTPException(status_code=413, detail=f"转写超过 {max_chars} 字符上限，未截断")
         try:
             text = payload.decode("utf-8")
@@ -256,13 +248,44 @@ async def _read_input(transcript: str, file: UploadFile | None, max_chars: int) 
             raise HTTPException(status_code=422, detail="上传文件不是有效 UTF-8 TXT") from exc
         source_name = Path(file.filename).name
     else:
-        text = transcript
+        text = pasted_canonical_text
         source_name = "pasted_transcript.txt"
-    if not text.strip():
+    canonical_text = canonicalize_transcript_text(text)
+    if not canonical_text.strip():
         raise HTTPException(status_code=422, detail="请粘贴会议转写或上传 UTF-8 TXT 文件")
-    if len(text) > max_chars:
+    # The logical input cap is always applied to canonical text. The upload byte
+    # cap above is only an early memory guard before UTF-8 decoding.
+    if len(canonical_text) > max_chars:
         raise HTTPException(status_code=413, detail=f"转写超过 {max_chars} 字符上限，未截断")
-    return text, source_name
+    return canonical_text, source_name
+
+
+def _safe_agent_error(errors: list[dict[str, str]], adapter_error: str | None) -> dict[str, str]:
+    """Expose a concise terminal error without leaking exception details or secrets."""
+
+    selected = errors[-1] if errors else {}
+    code = _safe_error_code(selected.get("code") if isinstance(selected, dict) else None)
+    message = selected.get("message") if isinstance(selected, dict) else None
+    message = message or adapter_error or "Agent 未能完成运行"
+    message = str(message).splitlines()[0].strip()
+    if _looks_like_traceback(message):
+        message = "Agent 运行失败，请检查输入或本地模型配置。"
+    message = _redact_sensitive_text(message)[:240] or "Agent 未能完成运行"
+    return {"code": code, "message": message}
+
+
+def _safe_error_code(value: str | None) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value or "AGENT_FAILED").upper())
+    return normalized.strip("._-")[:64] or "AGENT_FAILED"
+
+
+def _looks_like_traceback(message: str) -> bool:
+    return "traceback" in message.lower() or bool(re.search(r'\bfile ".+", line \d+', message, flags=re.IGNORECASE))
+
+
+def _redact_sensitive_text(message: str) -> str:
+    message = re.sub(r"(?i)(api[ _-]?key|authorization|bearer)\s*[:=]?\s*\S+", r"\1 [redacted]", message)
+    return re.sub(r"\bsk-[A-Za-z0-9_-]+\b", "[redacted]", message)
 
 
 def _get_run(store: RunStore, run_id: str) -> WebRun:

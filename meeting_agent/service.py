@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ class ExportArtifact:
 def export_minutes(minutes: dict[str, Any], format: str) -> ExportArtifact:
     """Serialize a completed Agent result without calling models, validation, or repair."""
 
-    meeting_id = str(minutes.get("meta", {}).get("meeting_id") or "minutes")
+    meeting_id = _safe_export_stem(str(minutes.get("meta", {}).get("meeting_id") or "minutes"))
     if format == "json":
         return ExportArtifact(
             filename=f"{meeting_id}.minutes.json",
@@ -37,6 +38,12 @@ def export_minutes(minutes: dict[str, Any], format: str) -> ExportArtifact:
             content=render_markdown(minutes).encode("utf-8"),
         )
     raise ValueError(f"不支持的导出格式：{format}")
+
+
+def _safe_export_stem(value: str) -> str:
+    """Keep a local download filename within a portable, non-path-like subset."""
+
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._-") or "minutes"
 
 
 class AgentService:
