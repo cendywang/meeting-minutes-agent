@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meeting Minutes Agent - 结果</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
+</head>
+<body class="app-shell">
+  <main class="workspace result-workspace">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">LOCAL TECHNICAL PREVIEW</p>
+        <h1>Meeting Minutes Agent</h1>
+      </div>
+      <a class="secondary-button" href="/">新建运行</a>
+    </header>
+
+    <section class="run-summary" aria-label="运行摘要">
+      <div><span>终态</span><strong class="state state-{{ terminal_state|lower }}">{{ terminal_state }}</strong></div>
+      {% if minutes %}
+      <div><span>Route</span><strong>{{ minutes.agent.route }}</strong></div>
+      <div><span>Repair</span><strong>{{ minutes.agent.repair_count }}</strong></div>
+      {% endif %}
+      <div><span>输入</span><strong>{{ run.source_name }}</strong></div>
+    </section>
+
+    <section class="trace-band" aria-labelledby="trace-title">
+      <div class="section-heading"><h2 id="trace-title">Agent 阶段</h2></div>
+      <ol class="progress-list completed-list">
+        {% for state in state_events %}
+        <li class="progress-step done">{{ state }}</li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    {% if not minutes %}
+    <section class="failure-panel">
+      <h2>运行未完成</h2>
+      <p>{{ error }}</p>
+      <a class="primary-button" href="/">返回输入</a>
+    </section>
+    {% else %}
+    <section class="result-split">
+      <article class="source-panel" aria-labelledby="source-title">
+        <div class="section-heading"><h2 id="source-title">原始转写</h2><span id="evidence-status" class="muted">选择右侧来源定位</span></div>
+        <pre id="transcript" class="transcript" tabindex="0"></pre>
+        <script id="raw-transcript" type="application/json">{{ raw_text | tojson }}</script>
+      </article>
+
+      <article class="minutes-panel" aria-labelledby="minutes-title">
+        <div class="section-heading"><h2 id="minutes-title">会议纪要</h2><span>{{ minutes.meta.title }}</span></div>
+        <div class="tablist" role="tablist" aria-label="纪要分类">
+          <button class="tab-button active" type="button" role="tab" aria-selected="true" data-tab="participants">Participants</button>
+          <button class="tab-button" type="button" role="tab" aria-selected="false" data-tab="key-points">Key Points</button>
+          <button class="tab-button" type="button" role="tab" aria-selected="false" data-tab="todos">Todos</button>
+          <button class="tab-button" type="button" role="tab" aria-selected="false" data-tab="decisions">Decisions</button>
+        </div>
+
+        <section class="tab-panel active" id="tab-participants" role="tabpanel">
+          {% for item in minutes.participants %}
+          <div class="minute-item"><div><strong>{{ item.name }}</strong><span>{{ item.role or '未标注' }}</span></div>{% for ref in item.evidence %}{% if ref.char_start is number and ref.char_end is number %}<button class="evidence-button" data-start="{{ ref.char_start }}" data-end="{{ ref.char_end }}" data-quote="{{ ref.quote }}">来源 L{{ ref.line_no }}</button>{% endif %}{% endfor %}</div>
+          {% else %}<p class="empty-state">无 confirmed participant</p>{% endfor %}
+        </section>
+
+        <section class="tab-panel" id="tab-key-points" role="tabpanel" hidden>
+          {% for item in minutes.key_points %}
+          <div class="minute-item"><p>{{ item.point }}</p>{% for ref in item.evidence %}{% if ref.char_start is number and ref.char_end is number %}<button class="evidence-button" data-start="{{ ref.char_start }}" data-end="{{ ref.char_end }}" data-quote="{{ ref.quote }}">来源 L{{ ref.line_no }}</button>{% endif %}{% endfor %}</div>
+          {% else %}<p class="empty-state">无 confirmed key point</p>{% endfor %}
+        </section>
+
+        <section class="tab-panel" id="tab-todos" role="tabpanel" hidden>
+          {% for item in minutes.todos %}
+          <div class="minute-item"><div><strong>{{ item.task }}</strong><span>{{ item.assignee or '负责人未确认' }} · {{ item.due_date or item.due_raw or '截止未确认' }}</span></div>{% for ref in item.evidence %}{% if ref.char_start is number and ref.char_end is number %}<button class="evidence-button" data-start="{{ ref.char_start }}" data-end="{{ ref.char_end }}" data-quote="{{ ref.quote }}">来源 L{{ ref.line_no }}</button>{% endif %}{% endfor %}</div>
+          {% else %}<p class="empty-state">无 confirmed todo</p>{% endfor %}
+        </section>
+
+        <section class="tab-panel" id="tab-decisions" role="tabpanel" hidden>
+          {% for item in minutes.decisions %}
+          <div class="minute-item"><p>{{ item.conclusion }}</p>{% for ref in item.evidence %}{% if ref.char_start is number and ref.char_end is number %}<button class="evidence-button" data-start="{{ ref.char_start }}" data-end="{{ ref.char_end }}" data-quote="{{ ref.quote }}">来源 L{{ ref.line_no }}</button>{% endif %}{% endfor %}</div>
+          {% else %}<p class="empty-state">无 confirmed decision</p>{% endfor %}
+        </section>
+
+        <section class="unresolved-panel" aria-labelledby="unresolved-title">
+          <div class="section-heading"><h2 id="unresolved-title">Unresolved</h2><span>{{ minutes.quality.unresolved | length }} 项</span></div>
+          {% for item in minutes.quality.unresolved %}
+          <div class="unresolved-item"><strong>{{ item.section or 'run' }} · {{ item.issue_codes | join(', ') }}</strong><p>{{ item.reason }}</p></div>
+          {% else %}<p class="empty-state">无 unresolved 项</p>{% endfor %}
+        </section>
+
+        <div class="export-row">
+          <a class="secondary-button" href="/runs/{{ run.run_id }}/export/json">下载 JSON</a>
+          <a class="secondary-button" href="/runs/{{ run.run_id }}/export/markdown">下载 Markdown</a>
+        </div>
+      </article>
+    </section>
+    {% endif %}
+  </main>
+  <script src="{{ url_for('static', path='/app.js') }}"></script>
+</body>
+</html>

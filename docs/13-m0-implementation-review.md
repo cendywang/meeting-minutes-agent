@@ -8,6 +8,10 @@ fake 评测解释为真实 LLM 质量提升。
 - M0 开始时的 Git `HEAD`：`fed31d4feb81c1a8253836f11e370900e30771be`（`README.md`）。
 - M0 完成 commit：`6e626c699b7be993b2d8abd5a07fdf0f730e7e2c`
   （`feat: implement meeting minutes agent m0`，已推送到 `origin/main`）。
+- M0.1 hardening commit：`3acf2b8967cdfebc90c5edf1bb42f009b3ddb584`
+  （`fix: harden meeting minutes agent m0`）；补充 owner 字段证据、Repair anchor、extractor 部分失败隔离和日期防御。
+- 最新测试基线：M0/M0.1 Agent contract tests 为 32 项；M0.5 Web HTTP/UI contract tests 为 5 项，
+  当前全量 unittest 共 37 项。fake V2 的 10/15 仍只代表结构回归，不代表真实质量达标。
 - M0 commit 未包含实施前已有的 `pipeline/llm.py` 工作树修改；该文件不属于 M0 diff。
 - `docs/08` 至 `docs/12` 是 M0 的设计与审计交付物，已随完成 commit 一同纳入版本控制。
 

@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import os
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from meeting_agent.contracts import AgentRunResult
+from meeting_agent.service import AgentService, export_minutes
+from pipeline.trace import TraceRecorder
+
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+WEB_DIR = Path(__file__).resolve().parent
+DEMO_PATH = ROOT_DIR / "mock_data" / "standup_meeting.txt"
+DEFAULT_MAX_TRANSCRIPT_CHARS = 120_000
+ACTUAL_STATES = (
+    "INGEST",
+    "ANALYZE_CONTEXT",
+    "ROUTE",
+    "EXTRACT",
+    "RECONCILE",
+    "VALIDATE",
+    "REPAIR",
+    "COMPLETE",
+    "HUMAN_REVIEW",
+    "FAILED",
+)
+
+
+class WebTraceRecorder(TraceRecorder):
+    """Existing trace format with a lock for status polling while a run is active."""
+
+    def __init__(self, lock: threading.RLock) -> None:
+        super().__init__()
+        self._lock = lock
+
+    def add(self, *args: Any, **kwargs: Any) -> None:
+        with self._lock:
+            super().add(*args, **kwargs)
+
+
+@dataclass
+class WebRun:
+    run_id: str
+    transcript: str
+    source_name: str
+    trace: WebTraceRecorder
+    status: str = "queued"
+    result: AgentRunResult | None = None
+    error: str | None = None
+    lock: threading.RLock = field(default_factory=threading.RLock)
+
+    def state_events(self) -> list[str]:
+        with self.lock:
+            return [entry["state"] for entry in self.trace.entries if entry.get("stage") == "agent.state"]
+
+
+class RunStore:
+    """Ephemeral local-process storage. M0.5 deliberately has no persistence layer."""
+
+    def __init__(self, *, service_factory: Callable[[], AgentService], fake: bool) -> None:
+        self._service_factory = service_factory
+        self._fake = fake
+        self._runs: dict[str, WebRun] = {}
+        self._lock = threading.RLock()
+        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="meeting-agent-web")
+
+    def create(self, transcript: str, source_name: str) -> WebRun:
+        run_lock = threading.RLock()
+        run = WebRun(
+            run_id=uuid.uuid4().hex,
+            transcript=transcript,
+            source_name=source_name,
+            trace=WebTraceRecorder(run_lock),
+            lock=run_lock,
+        )
+        with self._lock:
+            self._runs[run.run_id] = run
+        self._executor.submit(self._execute, run)
+        return run
+
+    def get(self, run_id: str) -> WebRun:
+        with self._lock:
+            run = self._runs.get(run_id)
+        if run is None:
+            raise KeyError(run_id)
+        return run
+
+    def shutdown(self) -> None:
+        self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def _execute(self, run: WebRun) -> None:
+        with run.lock:
+            run.status = "running"
+        try:
+            result = self._service_factory().run_text(
+                run.transcript,
+                source_name=run.source_name,
+                fake=self._fake,
+                trace=run.trace,
+            )
+            with run.lock:
+                run.result = result
+                run.status = "finished"
+        except Exception as exc:  # noqa: BLE001 - adapter must retain a usable FAILED page
+            with run.lock:
+                run.error = str(exc)
+                run.status = "failed"
+
+
+def create_app(
+    *,
+    service_factory: Callable[[], AgentService] | None = None,
+    max_transcript_chars: int | None = None,
+    fake: bool | None = None,
+) -> FastAPI:
+    configured_max_chars = max_transcript_chars or _env_positive_int(
+        "MEETING_WEB_MAX_TRANSCRIPT_CHARS", DEFAULT_MAX_TRANSCRIPT_CHARS
+    )
+    configured_fake = _env_bool("MEETING_WEB_FAKE", True) if fake is None else fake
+    store = RunStore(service_factory=service_factory or AgentService, fake=configured_fake)
+    templates = Jinja2Templates(directory=str(WEB_DIR / "templates"))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        try:
+            yield
+        finally:
+            store.shutdown()
+
+    app = FastAPI(title="Meeting Minutes Agent", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+    app.state.run_store = store
+    app.state.max_transcript_chars = configured_max_chars
+    app.state.fake = configured_fake
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "home.html",
+            {
+                "max_transcript_chars": configured_max_chars,
+                "fake": configured_fake,
+            },
+        )
+
+    @app.get("/api/demo")
+    def demo() -> dict[str, str]:
+        return {"text": DEMO_PATH.read_text(encoding="utf-8"), "source_name": DEMO_PATH.name}
+
+    @app.post("/runs")
+    async def create_run(
+        transcript: str = Form(default=""),
+        file: UploadFile | None = File(default=None),
+    ) -> JSONResponse:
+        text, source_name = await _read_input(transcript, file, configured_max_chars)
+        run = store.create(text, source_name)
+        return JSONResponse(
+            {
+                "run_id": run.run_id,
+                "status_url": f"/runs/{run.run_id}/status",
+                "result_url": f"/runs/{run.run_id}",
+            },
+            status_code=202,
+        )
+
+    @app.get("/runs/{run_id}/status")
+    def run_status(run_id: str) -> dict[str, Any]:
+        run = _get_run(store, run_id)
+        with run.lock:
+            terminal_state = run.result.state.value if run.result else ("FAILED" if run.status == "failed" else None)
+            return {
+                "status": run.status,
+                "states": run.state_events(),
+                "terminal_state": terminal_state,
+                "error": run.error,
+            }
+
+    @app.get("/runs/{run_id}", response_class=HTMLResponse)
+    def result_page(request: Request, run_id: str) -> HTMLResponse:
+        run = _get_run(store, run_id)
+        with run.lock:
+            if run.status in {"queued", "running"}:
+                return templates.TemplateResponse(request, "running.html", {"run": run})
+            if run.status == "failed" or run.result is None:
+                return templates.TemplateResponse(
+                    request,
+                    "result.html",
+                    {
+                        "run": run,
+                        "minutes": None,
+                        "state_events": run.state_events(),
+                        "terminal_state": "FAILED",
+                        "error": run.error or "Web adapter 未能完成运行",
+                        "raw_text": run.transcript,
+                    },
+                )
+            return templates.TemplateResponse(
+                request,
+                "result.html",
+                {
+                    "run": run,
+                    "minutes": run.result.minutes,
+                    "state_events": run.state_events(),
+                    "terminal_state": run.result.state.value,
+                    "error": None,
+                    "raw_text": run.transcript,
+                },
+            )
+
+    @app.get("/runs/{run_id}/export/{format}")
+    def export_run(run_id: str, format: str) -> Response:
+        run = _get_run(store, run_id)
+        with run.lock:
+            if run.result is None or run.result.minutes is None:
+                raise HTTPException(status_code=409, detail="FAILED 运行没有可导出的纪要")
+            try:
+                artifact = export_minutes(run.result.minutes, format)
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return Response(
+            content=artifact.content,
+            media_type=artifact.media_type,
+            headers={"Content-Disposition": f'attachment; filename="{artifact.filename}"'},
+        )
+
+    return app
+
+
+async def _read_input(transcript: str, file: UploadFile | None, max_chars: int) -> tuple[str, str]:
+    has_text = bool(transcript.strip())
+    has_file = file is not None and bool(file.filename)
+    if has_text and has_file:
+        raise HTTPException(status_code=422, detail="请粘贴文本或上传 TXT，不能同时提交两者")
+    if has_file:
+        assert file is not None
+        if Path(file.filename or "").suffix.lower() != ".txt":
+            raise HTTPException(status_code=422, detail="只接受 UTF-8 TXT 文件")
+        payload = await file.read(max_chars * 4 + 1)
+        if len(payload) > max_chars * 4:
+            raise HTTPException(status_code=413, detail=f"转写超过 {max_chars} 字符上限，未截断")
+        try:
+            text = payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=422, detail="上传文件不是有效 UTF-8 TXT") from exc
+        source_name = Path(file.filename).name
+    else:
+        text = transcript
+        source_name = "pasted_transcript.txt"
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="请粘贴会议转写或上传 UTF-8 TXT 文件")
+    if len(text) > max_chars:
+        raise HTTPException(status_code=413, detail=f"转写超过 {max_chars} 字符上限，未截断")
+    return text, source_name
+
+
+def _get_run(store: RunStore, run_id: str) -> WebRun:
+    try:
+        return store.get(run_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="未找到该本地运行结果") from exc
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} 必须是整数") from exc
+    if value < 1:
+        raise ValueError(f"{name} 必须大于 0")
+    return value
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    if raw.lower() in {"1", "true", "yes", "on"}:
+        return True
+    if raw.lower() in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} 必须是 true/false")
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=_env_positive_int("MEETING_WEB_PORT", 8000))

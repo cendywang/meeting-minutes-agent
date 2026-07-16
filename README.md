@@ -41,6 +41,31 @@ python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo --de
 
 会额外生成 `out/demo/standup_meeting.debug/`，包含 `01_preprocess.json` 到 `07_final_minutes.md` 以及 `99_trace.jsonl`。
 
+## Web Technical Preview
+
+M0.5 提供一个只读的本地 Web Demo。它直接调用现有 `AgentService`，不会复制抽取流程，也不提供编辑、
+人工补 evidence、revision 或数据持久化。
+
+安装依赖并激活前述虚拟环境后，一条命令启动：
+
+```bash
+python3 -m web.app
+```
+
+默认只监听 `127.0.0.1:8000`。打开 `http://127.0.0.1:8000` 后可以：
+
+- 粘贴会议转写，或上传 UTF-8 `.txt`；
+- 使用“加载内置 Demo”查看仓库自带的 `mock_data/standup_meeting.txt`；
+- 查看真实 Agent trace 中的阶段、route、终态和 Repair 次数；
+- 在原文/纪要双栏中点击 confirmed item 的来源，按最终 `char_start`/`char_end` 高亮原文；
+- 单独查看 unresolved，并下载当前运行的 JSON 或 Markdown。下载不会重新执行 Agent。
+
+Web 默认使用 fake 模式，确保没有 `.env` 时也可本地演示。真实模式需明确设置
+`MEETING_WEB_FAKE=false` 并配置“真实 LLM 模式”所需环境变量。输入不会被截断；默认上限为
+120000 字符，可通过 `MEETING_WEB_MAX_TRANSCRIPT_CHARS` 配置。端口可通过 `MEETING_WEB_PORT` 配置。
+
+30–60 秒录制脚本和本地录屏说明见 `docs/14-m05-demo-recording.md`。
+
 ## 真实 LLM 模式
 
 真实模式读取项目根目录 `.env`。示例：
@@ -137,6 +162,8 @@ V2 管道分为六个阶段：
 
 ```text
 pipeline/      # V2 管道、V1 baseline、LLM 封装、输出组装
+meeting_agent/ # 有界 Agent Core、Router、Repair 与独立导出
+web/           # M0.5 FastAPI/Jinja/原生 JavaScript 只读 Demo
 evals/         # golden 对齐、trap 断言、评测报告生成
 mock_data/     # 三个测试会议和 golden 标注
 docs/          # 架构、数据结构、模块规格、评测协议、使用说明

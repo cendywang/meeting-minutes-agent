@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meeting Minutes Agent</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
+</head>
+<body class="app-shell">
+  <main class="workspace home-workspace">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">LOCAL TECHNICAL PREVIEW</p>
+        <h1>Meeting Minutes Agent</h1>
+      </div>
+      <span class="mode-badge">{{ 'Fake mode' if fake else 'LLM mode' }}</span>
+    </header>
+
+    <section class="input-band" aria-labelledby="input-title">
+      <div class="section-heading">
+        <h2 id="input-title">会议转写</h2>
+        <span>{{ max_transcript_chars }} 字符上限</span>
+      </div>
+      <form id="run-form" class="run-form">
+        <textarea id="transcript" name="transcript" rows="18" placeholder="粘贴会议转写…" aria-label="会议转写"></textarea>
+        <div class="form-toolbar">
+          <label class="file-control" for="transcript-file">上传 TXT<input id="transcript-file" name="file" type="file" accept=".txt,text/plain"></label>
+          <span id="selected-file" class="muted">未选择文件</span>
+          <div class="toolbar-actions">
+            <button id="demo-button" type="button" class="secondary-button">加载内置 Demo</button>
+            <button type="submit" class="primary-button">开始生成</button>
+          </div>
+        </div>
+      </form>
+      <p id="input-error" class="error-message" role="alert" hidden></p>
+    </section>
+
+    <section id="run-progress" class="progress-band" aria-live="polite" hidden>
+      <div class="section-heading"><h2>Agent 运行状态</h2><span id="progress-label">准备中</span></div>
+      <ol id="progress-list" class="progress-list"></ol>
+    </section>
+  </main>
+  <script src="{{ url_for('static', path='/app.js') }}"></script>
+</body>
+</html>
