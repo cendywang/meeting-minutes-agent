@@ -13,7 +13,7 @@
       <div class="loading-banner" aria-busy="true">
         <span class="spinner" aria-hidden="true"></span>
         <div>
-          <strong>正在处理会议转写…</strong>
+          <strong>正在处理会议转写并生成纪要…</strong>
           <p class="muted">Agent 运行中，请稍候。完成后会自动进入结果页。</p>
         </div>
       </div>
@@ -23,9 +23,9 @@
     </section>
   </main>
   <div id="page-loading" class="page-loading" aria-hidden="false">
-    <div class="page-loading-card" role="status" aria-live="polite">
+    <div class="page-loading-card" role="status" aria-live="polite" aria-busy="true">
       <span class="spinner spinner-lg" aria-hidden="true"></span>
-      <strong>正在生成纪要…</strong>
+      <strong id="page-loading-title">正在处理会议转写并生成纪要…</strong>
       <p class="muted">请勿关闭页面</p>
     </div>
   </div>

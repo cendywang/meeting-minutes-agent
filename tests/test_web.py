@@ -69,7 +69,11 @@ class WebInputTests(unittest.TestCase):
             self.assertIn("Fake mode（默认）", home.text)
             self.assertIn("MEETING_WEB_FAKE=false", home.text)
             self.assertIn('id="page-loading"', home.text)
-            self.assertIn("setLoading", client.get("/static/app.js").text)
+            self.assertIn("page-loading-title", home.text)
+            js = client.get("/static/app.js").text
+            self.assertIn("setLoading", js)
+            self.assertIn("textarea.disabled = active", js)
+            self.assertIn("fileInput.disabled = active", js)
 
             demo = client.get("/api/demo")
             self.assertEqual(demo.status_code, 200)

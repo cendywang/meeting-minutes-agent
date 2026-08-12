@@ -49,19 +49,19 @@
       <div class="loading-banner" aria-busy="true">
         <span class="spinner" aria-hidden="true"></span>
         <div>
-          <strong id="loading-title">正在处理会议转写…</strong>
-          <p id="loading-subtitle" class="muted">Agent 运行中，请稍候。页面会自动跳转到结果。</p>
+          <strong id="loading-title">正在处理会议转写并生成纪要…</strong>
+          <p id="loading-subtitle" class="muted">输入区已锁定。Agent 运行中，完成后会自动跳转结果页。</p>
         </div>
       </div>
       <div class="section-heading"><h2>Agent 运行状态</h2><span id="progress-label">准备中</span></div>
       <ol id="progress-list" class="progress-list"></ol>
     </section>
   </main>
-  <div id="page-loading" class="page-loading" hidden>
-    <div class="page-loading-card" role="status" aria-live="polite">
+  <div id="page-loading" class="page-loading" hidden aria-hidden="true">
+    <div class="page-loading-card" role="status" aria-live="polite" aria-busy="true">
       <span class="spinner spinner-lg" aria-hidden="true"></span>
-      <strong>正在生成纪要…</strong>
-      <p class="muted">请勿关闭页面</p>
+      <strong id="page-loading-title">正在处理会议转写并生成纪要…</strong>
+      <p class="muted">输入已锁定，请勿关闭页面</p>
     </div>
   </div>
   <script src="{{ url_for('static', path='/app.js') }}"></script>

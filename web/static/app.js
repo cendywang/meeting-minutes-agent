@@ -42,14 +42,37 @@ async function pollRun(runId, resultUrl, label) {
 
 function setLoading(active, title) {
   const overlay = document.getElementById("page-loading");
+  const overlayTitle = document.getElementById("page-loading-title");
   const progress = document.getElementById("run-progress");
   const loadingTitle = document.getElementById("loading-title");
+  const form = document.getElementById("run-form");
+  const textarea = document.getElementById("transcript");
+  const fileInput = document.getElementById("transcript-file");
+  const fileControl = document.querySelector(".file-control");
   const submitButton = document.getElementById("submit-run");
   const demoButton = document.getElementById("demo-button");
+  const message = title || "正在处理会议转写并生成纪要…";
+
   document.body.classList.toggle("is-loading", active);
-  if (overlay) overlay.hidden = !active;
+  if (overlay) {
+    overlay.hidden = !active;
+    overlay.setAttribute("aria-hidden", active ? "false" : "true");
+  }
+  if (overlayTitle) overlayTitle.textContent = message;
   if (progress && active) progress.hidden = false;
-  if (loadingTitle && title) loadingTitle.textContent = title;
+  if (loadingTitle) loadingTitle.textContent = message;
+  if (form) form.setAttribute("aria-busy", active ? "true" : "false");
+  if (textarea) {
+    textarea.readOnly = active;
+    textarea.disabled = active;
+  }
+  if (fileInput) fileInput.disabled = active;
+  if (fileControl) {
+    fileControl.classList.toggle("is-disabled", active);
+    fileControl.setAttribute("aria-disabled", active ? "true" : "false");
+    if (active) fileControl.setAttribute("tabindex", "-1");
+    else fileControl.removeAttribute("tabindex");
+  }
   if (submitButton) {
     submitButton.disabled = active;
     submitButton.textContent = active ? "生成中…" : "开始生成";
@@ -101,7 +124,7 @@ function setupHome() {
       setLoading(false);
       return;
     }
-    setLoading(true, "正在处理会议转写…");
+    setLoading(true, "正在处理会议转写并生成纪要…");
     renderProgress(document.getElementById("progress-list"), []);
     const timer = window.setInterval(async () => {
       try {
