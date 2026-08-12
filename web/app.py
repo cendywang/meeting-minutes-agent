@@ -194,18 +194,31 @@ def create_app(
                         "terminal_state": "FAILED",
                         "error": _safe_agent_error(run.result.errors if run.result else [], run.error),
                         "raw_text": run.transcript,
+                        "source_panel_title": "原始转写",
+                        "source_panel_note": None,
+                        "unresolved_cards": [],
                     },
                 )
+            minutes = run.result.minutes or {}
+            grounded = _grounded_transcript(run)
+            converted = bool((minutes.get("agent") or {}).get("normalize", {}).get("converted"))
             return templates.TemplateResponse(
                 request,
                 "result.html",
                 {
                     "run": run,
-                    "minutes": run.result.minutes,
+                    "minutes": minutes,
                     "state_events": run.state_events(),
                     "terminal_state": run.result.state.value,
                     "error": None,
-                    "raw_text": run.transcript,
+                    "raw_text": grounded,
+                    "source_panel_title": "规范化转写" if converted else "会议转写",
+                    "source_panel_note": (
+                        "左侧为 evidence 定位所用文本（ASR 已规则规范化）。"
+                        if converted
+                        else "点击右侧「来源」可在左侧高亮对应原文。"
+                    ),
+                    "unresolved_cards": _present_unresolved((minutes.get("quality") or {}).get("unresolved") or []),
                 },
             )
 
@@ -259,6 +272,73 @@ async def _read_input(transcript: str, file: UploadFile | None, max_chars: int) 
     if len(canonical_text) > max_chars:
         raise HTTPException(status_code=413, detail=f"转写超过 {max_chars} 字符上限，未截断")
     return canonical_text, source_name
+
+
+def _grounded_transcript(run: WebRun) -> str:
+    """Prefer the post-NORMALIZE text that evidence spans were computed against."""
+
+    result = run.result
+    if result is not None:
+        meta = (result.artifacts or {}).get("preprocess", {}).get("meta") or {}
+        raw = meta.get("raw_text")
+        if isinstance(raw, str) and raw.strip():
+            return raw
+    return run.transcript
+
+
+_SECTION_LABELS = {
+    "participants": "参会人",
+    "key_points": "要点",
+    "todos": "待办",
+    "decisions": "决策",
+}
+
+_ISSUE_EXPLANATIONS = {
+    "EVIDENCE_EMPTY": "缺少可核对的原文依据，系统未自动确认",
+    "EVIDENCE_NOT_FOUND": "给出的原文引用在转写中找不到或行号对不上",
+    "EVIDENCE_SPAN_MISMATCH": "来源坐标与原文不一致",
+    "EVIDENCE_SPAN_AMBIGUOUS": "原文引用出现多次，无法唯一定位",
+    "EVIDENCE_TYPE_INVALID": "来源字段格式无效",
+    "SCHEMA_EVIDENCE_TYPE_INVALID": "来源字段格式无效",
+}
+
+
+def _present_unresolved(items: list[Any]) -> list[dict[str, Any]]:
+    cards: list[dict[str, Any]] = []
+    for entry in items:
+        if not isinstance(entry, dict):
+            continue
+        payload = entry.get("item") if isinstance(entry.get("item"), dict) else {}
+        summary = next(
+            (
+                str(payload[field]).strip()
+                for field in ("task", "point", "conclusion", "name")
+                if isinstance(payload.get(field), str) and payload.get(field).strip()
+            ),
+            "",
+        )
+        codes = [str(code) for code in (entry.get("issue_codes") or []) if code]
+        explanations = [_ISSUE_EXPLANATIONS.get(code, "") for code in codes]
+        explanations = [text for text in explanations if text]
+        raw_reason = str(entry.get("reason") or "").strip()
+        if not explanations and raw_reason:
+            explanations = [raw_reason]
+        elif raw_reason and raw_reason not in explanations and not any(
+            tip in raw_reason for tip in ("至少需要一条 evidence", "没有可用 evidence", "evidence.quote")
+        ):
+            explanations.append(raw_reason)
+        if not explanations:
+            explanations = ["尚未通过自动确认，需人工核对"]
+        section = entry.get("section")
+        cards.append(
+            {
+                "section_label": _SECTION_LABELS.get(str(section), str(section or "其他")),
+                "summary": summary,
+                "explanation": "；".join(dict.fromkeys(explanations)),
+                "codes": codes,
+            }
+        )
+    return cards
 
 
 def _safe_agent_error(errors: list[dict[str, str]], adapter_error: str | None) -> dict[str, str]:
