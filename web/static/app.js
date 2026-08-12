@@ -40,6 +40,23 @@ async function pollRun(runId, resultUrl, label) {
   return false;
 }
 
+function setLoading(active, title) {
+  const overlay = document.getElementById("page-loading");
+  const progress = document.getElementById("run-progress");
+  const loadingTitle = document.getElementById("loading-title");
+  const submitButton = document.getElementById("submit-run");
+  const demoButton = document.getElementById("demo-button");
+  document.body.classList.toggle("is-loading", active);
+  if (overlay) overlay.hidden = !active;
+  if (progress && active) progress.hidden = false;
+  if (loadingTitle && title) loadingTitle.textContent = title;
+  if (submitButton) {
+    submitButton.disabled = active;
+    submitButton.textContent = active ? "生成中…" : "开始生成";
+  }
+  if (demoButton) demoButton.disabled = active;
+}
+
 function setupHome() {
   const form = document.getElementById("run-form");
   if (!form) return;
@@ -47,7 +64,6 @@ function setupHome() {
   const fileInput = document.getElementById("transcript-file");
   const selectedFile = document.getElementById("selected-file");
   const error = document.getElementById("input-error");
-  const progress = document.getElementById("run-progress");
   const label = document.getElementById("progress-label");
   const submitButton = document.getElementById("submit-run");
 
@@ -67,7 +83,7 @@ function setupHome() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.hidden = true;
-    submitButton.disabled = true;
+    setLoading(true, "正在提交并启动 Agent…");
     let response;
     let payload;
     try {
@@ -76,16 +92,16 @@ function setupHome() {
     } catch (requestError) {
       error.textContent = "网络异常，未能开始运行";
       error.hidden = false;
-      submitButton.disabled = false;
+      setLoading(false);
       return;
     }
     if (!response.ok) {
       error.textContent = typeof payload.detail === "string" ? payload.detail : (payload.detail?.message || "无法开始运行");
       error.hidden = false;
-      submitButton.disabled = false;
+      setLoading(false);
       return;
     }
-    progress.hidden = false;
+    setLoading(true, "正在处理会议转写…");
     renderProgress(document.getElementById("progress-list"), []);
     const timer = window.setInterval(async () => {
       try {
@@ -94,7 +110,7 @@ function setupHome() {
         window.clearInterval(timer);
         error.textContent = pollError.message;
         error.hidden = false;
-        submitButton.disabled = false;
+        setLoading(false);
       }
     }, 500);
   });

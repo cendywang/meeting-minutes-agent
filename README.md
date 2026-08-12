@@ -42,7 +42,17 @@ M0 provides a configurable Context Router, `full_context` / `segmented` extracti
 2. `pip install -r requirements.txt`
 3. `python3 -m web.app`, then open `http://127.0.0.1:8000`
 
-The Web Demo starts in fake mode and requires no API key. To run the CLI instead:
+> **Web defaults to Fake mode** (`MEETING_WEB_FAKE=true`).  
+> Fake uses deterministic rule stubs aimed at `mock_data/` — fine for demos and structural regression, **not** for real ASR / real meeting quality.  
+> The home page badge shows `Fake mode` or `LLM mode`. To use a real model:
+>
+> ```bash
+> MEETING_WEB_FAKE=false python3 -m web.app
+> ```
+>
+> Configure `.env` (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`, …) first. Without that, keep Fake mode and load the built-in Demo.
+
+CLI (explicit `--fake` when you want stubs):
 
 ```bash
 python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
@@ -125,7 +135,7 @@ It listens on `127.0.0.1:8000` by default. The UI supports:
 - Clicking a confirmed item's source to highlight the final `char_start` / `char_end` occurrence in the transcript.
 - Viewing unresolved items separately and downloading JSON or Markdown without another Agent run.
 
-The Web Demo defaults to fake mode, so it works without `.env`. To use a real model, explicitly set `MEETING_WEB_FAKE=false` and configure the real-model environment variables. Input is never silently truncated: the Web layer removes a UTF-8 BOM and normalizes CRLF/CR to LF, then checks the canonical text against the default 120000-character limit. Set `MEETING_WEB_MAX_TRANSCRIPT_CHARS` to change that limit; set `MEETING_WEB_PORT` to change the port.
+**Reminder: `python3 -m web.app` starts in Fake mode by default.** Real mode requires `MEETING_WEB_FAKE=false` plus model env vars; without `.env`, stay on Fake and use the built-in Demo. Input is never silently truncated: the Web layer removes a UTF-8 BOM and normalizes CRLF/CR to LF, then checks the canonical text against the default 120000-character limit. Set `MEETING_WEB_MAX_TRANSCRIPT_CHARS` to change that limit; set `MEETING_WEB_PORT` to change the port.
 
 The 30–60 second recording script and local capture guidance are in [docs/14-m05-demo-recording.md](docs/14-m05-demo-recording.md).
 

@@ -66,6 +66,10 @@ class WebInputTests(unittest.TestCase):
             self.assertEqual(home.status_code, 200)
             self.assertIn('id="transcript"', home.text)
             self.assertIn('id="transcript-file"', home.text)
+            self.assertIn("Fake mode（默认）", home.text)
+            self.assertIn("MEETING_WEB_FAKE=false", home.text)
+            self.assertIn('id="page-loading"', home.text)
+            self.assertIn("setLoading", client.get("/static/app.js").text)
 
             demo = client.get("/api/demo")
             self.assertEqual(demo.status_code, 200)

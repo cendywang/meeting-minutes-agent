@@ -23,7 +23,24 @@ button, a { -webkit-tap-highlight-color: transparent; }
 h1, h2, p { margin-top: 0; } h1 { font-size: 26px; margin-bottom: 0; } h2 { font-size: 17px; margin-bottom: 0; }
 .mode-badge, .section-heading span, .run-summary span, .minute-item span, .muted { color: var(--muted); font-size: 13px; }
 .mode-badge { border: 1px solid var(--line); padding: 6px 9px; border-radius: 4px; background: var(--paper); }
+.mode-badge-fake { border-color: #e0b07a; background: var(--orange-soft); color: #784315; font-weight: 700; }
+.mode-badge-llm { border-color: #9ccbd0; background: #edf9fa; color: var(--teal-dark); font-weight: 700; }
+.mode-callout { margin: 16px 0 0; padding: 12px 14px; border: 1px solid #e0b07a; border-left: 3px solid var(--orange); border-radius: 4px; background: var(--orange-soft); color: #5b4531; font-size: 13px; line-height: 1.55; }
+.mode-callout code { font-size: 12px; background: rgba(255,255,255,0.7); padding: 1px 5px; border-radius: 3px; }
 .input-band, .progress-band, .trace-band, .run-summary, .failure-panel { margin-top: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 20px; }
+.loading-banner { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #9ccbd0; border-radius: 4px; background: #edf9fa; }
+.loading-banner strong { display: block; margin-bottom: 4px; color: var(--teal-dark); }
+.loading-banner p { margin: 0; }
+.spinner { width: 18px; height: 18px; border: 2px solid #9ccbd0; border-top-color: var(--teal-dark); border-radius: 50%; flex: 0 0 auto; margin-top: 2px; animation: spin 0.8s linear infinite; }
+.spinner-lg { width: 28px; height: 28px; border-width: 3px; margin: 0 auto 12px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.page-loading { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(23, 33, 43, 0.28); backdrop-filter: blur(1px); }
+.page-loading[hidden] { display: none !important; }
+.page-loading-card { min-width: 220px; text-align: center; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; box-shadow: 0 10px 30px rgba(23, 33, 43, 0.12); }
+.page-loading-card strong { display: block; margin-bottom: 6px; }
+.page-loading-card p { margin: 0; }
+body.is-loading { cursor: progress; }
+.primary-button:disabled, .secondary-button:disabled { opacity: 0.55; cursor: not-allowed; }
 .section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 14px; }
 .run-form textarea { display: block; width: 100%; resize: vertical; min-height: 320px; border: 1px solid var(--line); border-radius: 4px; padding: 13px; line-height: 1.55; color: var(--ink); background: #fcfdfd; }
 .run-form textarea:focus { outline: 2px solid #8bc5ca; outline-offset: 1px; }

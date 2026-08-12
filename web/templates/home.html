@@ -13,8 +13,18 @@
         <p class="eyebrow">LOCAL TECHNICAL PREVIEW</p>
         <h1>Meeting Minutes Agent</h1>
       </div>
-      <span class="mode-badge">{{ 'Fake mode' if fake else 'LLM mode' }}</span>
+      <span class="mode-badge{% if fake %} mode-badge-fake{% else %} mode-badge-llm{% endif %}" title="{{ '默认 Fake：规则桩，不代表真实会议质量。设 MEETING_WEB_FAKE=false 启用真模型。' if fake else '当前为真实 LLM 模式。' }}">
+        {{ 'Fake mode（默认）' if fake else 'LLM mode' }}
+      </span>
     </header>
+
+    {% if fake %}
+    <p class="mode-callout" role="note">
+      当前为 <strong>Fake 模式</strong>（默认）：用确定性规则桩跑通链路，适合内置 Demo，
+      <strong>不适合真实 ASR 会议质量</strong>。启用真模型：
+      <code>MEETING_WEB_FAKE=false python3 -m web.app</code>
+    </p>
+    {% endif %}
 
     <section class="input-band" aria-labelledby="input-title">
       <div class="section-heading">
@@ -36,10 +46,24 @@
     </section>
 
     <section id="run-progress" class="progress-band" aria-live="polite" hidden>
+      <div class="loading-banner" aria-busy="true">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <strong id="loading-title">正在处理会议转写…</strong>
+          <p id="loading-subtitle" class="muted">Agent 运行中，请稍候。页面会自动跳转到结果。</p>
+        </div>
+      </div>
       <div class="section-heading"><h2>Agent 运行状态</h2><span id="progress-label">准备中</span></div>
       <ol id="progress-list" class="progress-list"></ol>
     </section>
   </main>
+  <div id="page-loading" class="page-loading" hidden>
+    <div class="page-loading-card" role="status" aria-live="polite">
+      <span class="spinner spinner-lg" aria-hidden="true"></span>
+      <strong>正在生成纪要…</strong>
+      <p class="muted">请勿关闭页面</p>
+    </div>
+  </div>
   <script src="{{ url_for('static', path='/app.js') }}"></script>
 </body>
 </html>
