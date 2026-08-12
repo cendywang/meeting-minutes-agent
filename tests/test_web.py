@@ -72,7 +72,8 @@ class WebInputTests(unittest.TestCase):
             self.assertIn("page-loading-title", home.text)
             js = client.get("/static/app.js").text
             self.assertIn("setLoading", js)
-            self.assertIn("textarea.disabled = active", js)
+            self.assertIn("textarea.readOnly = active", js)
+            self.assertIn("const body = new FormData(form);", js)
             self.assertIn("fileInput.disabled = active", js)
 
             demo = client.get("/api/demo")

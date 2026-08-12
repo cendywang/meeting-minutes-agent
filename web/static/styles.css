@@ -45,9 +45,11 @@ body.is-loading .run-form textarea { background: #eef1f3; color: #4a5560; }
 .file-control.is-disabled,
 .primary-button:disabled,
 .secondary-button:disabled,
-.run-form textarea:disabled {
+.run-form textarea[readonly] {
   opacity: 0.55;
   cursor: not-allowed;
+}
+.file-control.is-disabled {
   pointer-events: none;
 }
 .section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 14px; }

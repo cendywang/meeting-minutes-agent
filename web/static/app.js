@@ -63,8 +63,9 @@ function setLoading(active, title) {
   if (loadingTitle) loadingTitle.textContent = message;
   if (form) form.setAttribute("aria-busy", active ? "true" : "false");
   if (textarea) {
+    // Prefer readOnly over disabled so a future FormData snapshot still includes the text.
     textarea.readOnly = active;
-    textarea.disabled = active;
+    textarea.disabled = false;
   }
   if (fileInput) fileInput.disabled = active;
   if (fileControl) {
