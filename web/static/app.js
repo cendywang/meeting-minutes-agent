@@ -106,11 +106,13 @@ function setupHome() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.hidden = true;
+    // FormData must be captured before controls are disabled; disabled fields are omitted.
+    const body = new FormData(form);
     setLoading(true, "正在提交并启动 Agent…");
     let response;
     let payload;
     try {
-      response = await fetch("/runs", { method: "POST", body: new FormData(form) });
+      response = await fetch("/runs", { method: "POST", body });
       payload = await response.json();
     } catch (requestError) {
       error.textContent = "网络异常，未能开始运行";
