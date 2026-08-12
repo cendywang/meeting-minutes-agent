@@ -40,6 +40,47 @@ async function pollRun(runId, resultUrl, label) {
   return false;
 }
 
+function setLoading(active, title) {
+  const overlay = document.getElementById("page-loading");
+  const overlayTitle = document.getElementById("page-loading-title");
+  const progress = document.getElementById("run-progress");
+  const loadingTitle = document.getElementById("loading-title");
+  const form = document.getElementById("run-form");
+  const textarea = document.getElementById("transcript");
+  const fileInput = document.getElementById("transcript-file");
+  const fileControl = document.querySelector(".file-control");
+  const submitButton = document.getElementById("submit-run");
+  const demoButton = document.getElementById("demo-button");
+  const message = title || "正在处理会议转写并生成纪要…";
+
+  document.body.classList.toggle("is-loading", active);
+  if (overlay) {
+    overlay.hidden = !active;
+    overlay.setAttribute("aria-hidden", active ? "false" : "true");
+  }
+  if (overlayTitle) overlayTitle.textContent = message;
+  if (progress && active) progress.hidden = false;
+  if (loadingTitle) loadingTitle.textContent = message;
+  if (form) form.setAttribute("aria-busy", active ? "true" : "false");
+  if (textarea) {
+    // Prefer readOnly over disabled so a future FormData snapshot still includes the text.
+    textarea.readOnly = active;
+    textarea.disabled = false;
+  }
+  if (fileInput) fileInput.disabled = active;
+  if (fileControl) {
+    fileControl.classList.toggle("is-disabled", active);
+    fileControl.setAttribute("aria-disabled", active ? "true" : "false");
+    if (active) fileControl.setAttribute("tabindex", "-1");
+    else fileControl.removeAttribute("tabindex");
+  }
+  if (submitButton) {
+    submitButton.disabled = active;
+    submitButton.textContent = active ? "生成中…" : "开始生成";
+  }
+  if (demoButton) demoButton.disabled = active;
+}
+
 function setupHome() {
   const form = document.getElementById("run-form");
   if (!form) return;
@@ -47,7 +88,6 @@ function setupHome() {
   const fileInput = document.getElementById("transcript-file");
   const selectedFile = document.getElementById("selected-file");
   const error = document.getElementById("input-error");
-  const progress = document.getElementById("run-progress");
   const label = document.getElementById("progress-label");
   const submitButton = document.getElementById("submit-run");
 
@@ -67,25 +107,27 @@ function setupHome() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.hidden = true;
-    submitButton.disabled = true;
+    // FormData must be captured before controls are disabled; disabled fields are omitted.
+    const body = new FormData(form);
+    setLoading(true, "正在提交并启动 Agent…");
     let response;
     let payload;
     try {
-      response = await fetch("/runs", { method: "POST", body: new FormData(form) });
+      response = await fetch("/runs", { method: "POST", body });
       payload = await response.json();
     } catch (requestError) {
       error.textContent = "网络异常，未能开始运行";
       error.hidden = false;
-      submitButton.disabled = false;
+      setLoading(false);
       return;
     }
     if (!response.ok) {
       error.textContent = typeof payload.detail === "string" ? payload.detail : (payload.detail?.message || "无法开始运行");
       error.hidden = false;
-      submitButton.disabled = false;
+      setLoading(false);
       return;
     }
-    progress.hidden = false;
+    setLoading(true, "正在处理会议转写并生成纪要…");
     renderProgress(document.getElementById("progress-list"), []);
     const timer = window.setInterval(async () => {
       try {
@@ -94,7 +136,7 @@ function setupHome() {
         window.clearInterval(timer);
         error.textContent = pollError.message;
         error.hidden = false;
-        submitButton.disabled = false;
+        setLoading(false);
       }
     }, 500);
   });

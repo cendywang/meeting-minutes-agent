@@ -44,7 +44,13 @@
     {% else %}
     <section class="result-split">
       <article class="source-panel" aria-labelledby="source-title">
-        <div class="section-heading"><h2 id="source-title">原始转写</h2><span id="evidence-status" class="muted">选择右侧来源定位</span></div>
+        <div class="section-heading">
+          <h2 id="source-title">{{ source_panel_title or '会议转写' }}</h2>
+          <span id="evidence-status" class="muted">选择右侧来源定位</span>
+        </div>
+        {% if source_panel_note %}
+        <p class="source-note muted">{{ source_panel_note }}</p>
+        {% endif %}
         <pre id="transcript" class="transcript" tabindex="0"></pre>
         <script id="raw-transcript" type="application/json">{{ raw_text | tojson }}</script>
       </article>
@@ -83,10 +89,15 @@
         </section>
 
         <section class="unresolved-panel" aria-labelledby="unresolved-title">
-          <div class="section-heading"><h2 id="unresolved-title">Unresolved</h2><span>{{ minutes.quality.unresolved | length }} 项</span></div>
-          {% for item in minutes.quality.unresolved %}
-          <div class="unresolved-item"><strong>{{ item.section or 'run' }} · {{ item.issue_codes | join(', ') }}</strong><p>{{ item.reason }}</p></div>
-          {% else %}<p class="empty-state">无 unresolved 项</p>{% endfor %}
+          <div class="section-heading"><h2 id="unresolved-title">未确认项</h2><span>{{ unresolved_cards | length }} 项</span></div>
+          {% for card in unresolved_cards %}
+          <div class="unresolved-item">
+            <strong>{{ card.section_label }} · 未自动确认</strong>
+            {% if card.summary %}<p class="unresolved-summary">{{ card.summary }}</p>{% endif %}
+            <p>{{ card.explanation }}</p>
+            {% if card.codes %}<p class="unresolved-codes muted">技术码：{{ card.codes | join(', ') }}</p>{% endif %}
+          </div>
+          {% else %}<p class="empty-state">无未确认项</p>{% endfor %}
         </section>
 
         <div class="export-row">

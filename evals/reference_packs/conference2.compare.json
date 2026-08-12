@@ -1,0 +1,58 @@
+{
+  "meeting_id": "sample_partnership",
+  "profile_hint": "partnership_exploration",
+  "role": "dev_error_analysis",
+  "summary_audit_note": "Synthetic reference patterns for owner/name hallucinations. Not a gold transcript.",
+  "items": [
+    {
+      "id": "RP-001",
+      "reference_text": "Invent a personal name that never appears in the transcript",
+      "reference_status": "unsupported",
+      "evidence_hint": "synthetic negative: fabricated_name",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "fabricated_name",
+      "notes": "System must not emit unattested person names."
+    },
+    {
+      "id": "RP-002",
+      "reference_text": "Attribute speaker-3 self-description to another participant",
+      "reference_status": "unsupported",
+      "evidence_hint": "synthetic negative: owner_mismatch",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "owner_mismatch",
+      "notes": "Owner fields require exact-span support."
+    },
+    {
+      "id": "RP-003",
+      "reference_text": "Assign owners on workflow items without explicit commitment",
+      "reference_status": "ambiguous",
+      "evidence_hint": "synthetic: multi-speaker overlap",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "owner_mismatch",
+      "notes": "Abstain when owner is unprovable."
+    },
+    {
+      "id": "RP-004",
+      "reference_text": "Large list of named action items without commitments",
+      "reference_status": "unsupported",
+      "evidence_hint": "synthetic gate: no mass named todos",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "other",
+      "notes": "Do not invent many named todos."
+    },
+    {
+      "id": "RP-005",
+      "reference_text": "Organize sections by capability boundaries vs cooperation hypotheses",
+      "reference_status": "supported",
+      "evidence_hint": "synthetic positive: topic organization style only",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": null,
+      "notes": "Style reference only; content still needs claim evidence."
+    }
+  ]
+}

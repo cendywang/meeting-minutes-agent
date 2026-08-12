@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 import time
 import unittest
 
@@ -38,6 +40,24 @@ class FixedResultService:
         return self.result
 
 
+class GroundedTranscriptService:
+    def __init__(self, minutes: dict, grounded_text: str) -> None:
+        self.minutes = minutes
+        self.grounded_text = grounded_text
+
+    def run_text(self, *args, **kwargs) -> AgentRunResult:
+        return AgentRunResult(
+            state=AgentState.COMPLETE,
+            minutes=self.minutes,
+            trace=TraceRecorder(),
+            route=None,
+            context_analysis=None,
+            repair_count=0,
+            errors=[],
+            artifacts={"preprocess": {"meta": {"raw_text": self.grounded_text}}},
+        )
+
+
 class ExplodingService:
     def run_text(self, *args, **kwargs) -> AgentRunResult:
         raise RuntimeError("Bearer sk-web-adapter-secret request failed")
@@ -66,6 +86,15 @@ class WebInputTests(unittest.TestCase):
             self.assertEqual(home.status_code, 200)
             self.assertIn('id="transcript"', home.text)
             self.assertIn('id="transcript-file"', home.text)
+            self.assertIn("Fake mode（默认）", home.text)
+            self.assertIn("MEETING_WEB_FAKE=false", home.text)
+            self.assertIn('id="page-loading"', home.text)
+            self.assertIn("page-loading-title", home.text)
+            js = client.get("/static/app.js").text
+            self.assertIn("setLoading", js)
+            self.assertIn("textarea.readOnly = active", js)
+            self.assertIn("const body = new FormData(form);", js)
+            self.assertIn("fileInput.disabled = active", js)
 
             demo = client.get("/api/demo")
             self.assertEqual(demo.status_code, 200)
@@ -132,8 +161,8 @@ class WebRunTests(unittest.TestCase):
 
             page = client.get(payload["result_url"])
             self.assertEqual(page.status_code, 200)
-            self.assertIn("原始转写", page.text)
-            self.assertIn("Unresolved", page.text)
+            self.assertIn("会议转写", page.text)
+            self.assertIn("未确认项", page.text)
             self.assertIn("data-start=", page.text)
             self.assertIn("Array.from(rawText)", client.get("/static/app.js").text)
 
@@ -173,12 +202,13 @@ class WebRunTests(unittest.TestCase):
                     {
                         "section": "todos",
                         "item_id": "todos:1",
+                        "item": {"task": "整理会议纪要"},
                         "issue_codes": ["EVIDENCE_EMPTY"],
-                        "reason": "没有可定位来源",
+                        "reason": "至少需要一条 evidence",
                     }
                 ],
             },
-            "agent": {"state": "HUMAN_REVIEW", "route": "full_context", "repair_count": 1},
+            "agent": {"state": "HUMAN_REVIEW", "route": "full_context", "repair_count": 1, "normalize": {"converted": False}},
         }
         review_app = create_app(
             service_factory=lambda: FixedResultService(_fixed_result(AgentState.HUMAN_REVIEW, review_minutes)),
@@ -189,7 +219,10 @@ class WebRunTests(unittest.TestCase):
             self._wait_for_terminal(client, created.json()["run_id"])
             page = client.get(created.json()["result_url"])
             self.assertIn("HUMAN_REVIEW", page.text)
-            self.assertIn("没有可定位来源", page.text)
+            self.assertIn("未确认项", page.text)
+            self.assertIn("整理会议纪要", page.text)
+            self.assertIn("缺少可核对的原文依据，系统未自动确认", page.text)
+            self.assertIn("技术码：EVIDENCE_EMPTY", page.text)
             self.assertNotIn("data-start=", page.text)
 
         failed_app = create_app(service_factory=lambda: FixedResultService(_fixed_result(AgentState.FAILED, None)), fake=True)
@@ -285,6 +318,55 @@ class WebRunTests(unittest.TestCase):
         self.assertIn(f'data-end="{second_start + len(quote)}"', page.text)
         self.assertIn('id="raw-transcript"', page.text)
         self.assertIn('Array.from(rawText).slice(start, end).join("")', frontend)
+
+    def test_result_page_prefers_normalized_transcript_for_evidence(self) -> None:
+        original = "说话人 1 00:01\n你好世界\n"
+        grounded = "会议：demo\n日期：未提供\n---\n[00:00:01] 说话人 1: 你好世界\n"
+        quote = "你好世界"
+        start = grounded.find(quote)
+        minutes = {
+            "meta": {"meeting_id": "asr", "title": "demo", "date": None},
+            "participants": [],
+            "key_points": [
+                {
+                    "point": quote,
+                    "evidence": [
+                        {
+                            "quote": quote,
+                            "line_no": 4,
+                            "char_start": start,
+                            "char_end": start + len(quote),
+                        }
+                    ],
+                }
+            ],
+            "todos": [],
+            "decisions": [],
+            "quality": {"warnings": [], "unresolved": []},
+            "agent": {
+                "state": "COMPLETE",
+                "route": "full_context",
+                "repair_count": 0,
+                "normalize": {"converted": True, "format": "asr_diarization_lines"},
+            },
+        }
+        app = create_app(
+            service_factory=lambda: GroundedTranscriptService(minutes, grounded),
+            fake=True,
+        )
+        with TestClient(app) as client:
+            created = client.post("/runs", data={"transcript": original})
+            self._wait_for_terminal(client, created.json()["run_id"])
+            page = client.get(created.json()["result_url"])
+
+        self.assertIn("规范化转写", page.text)
+        self.assertIn("ASR 已规则规范化", page.text)
+        self.assertIn(f'data-start="{start}"', page.text)
+        match = re.search(r'id="raw-transcript"[^>]*>\s*(.*?)\s*</script>', page.text, re.S)
+        self.assertIsNotNone(match)
+        assert match is not None
+        self.assertEqual(json.loads(match.group(1)), grounded)
+        self.assertNotEqual(json.loads(match.group(1)), original)
 
 
 if __name__ == "__main__":

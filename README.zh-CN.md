@@ -43,7 +43,17 @@ M0 包含可配置 Context Router、`full_context` / `segmented` 抽取、严格
 2. `pip install -r requirements.txt`
 3. `python3 -m web.app`，然后打开 `http://127.0.0.1:8000`
 
-Web 默认运行 fake 模式，无需 API Key。也可运行 CLI：
+> **Web 默认是 Fake 模式**（`MEETING_WEB_FAKE=true`）。  
+> Fake 是对着 `mock_data/` 的确定性规则桩，适合演示和结构回归，**不适合真实 ASR / 真实会议质量**。  
+> 首页右上角会显示 `Fake mode` 或 `LLM mode`。要用真模型：
+>
+> ```bash
+> MEETING_WEB_FAKE=false python3 -m web.app
+> ```
+>
+> 请先配置 `.env`（`OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL` 等）。未配置时请保持 Fake，并加载内置 Demo。
+
+CLI（需要规则桩时显式加 `--fake`）：
 
 ```bash
 python3 -m pipeline.run mock_data/standup_meeting.txt --fake --out out/demo
@@ -124,7 +134,7 @@ python3 -m web.app
 - 点击 confirmed item 的来源，按最终 `char_start` / `char_end` 高亮原文；
 - 单独查看 unresolved，下载 JSON 或 Markdown，且不会重新运行 Agent。
 
-Web 默认 fake 模式，无 `.env` 也能演示。真实模式需设置 `MEETING_WEB_FAKE=false` 并配置真实模型环境变量。Web 会去除 UTF-8 BOM、把 CRLF/CR 规范为 LF，并按 canonical 文本检查默认 120000 字符上限；可通过 `MEETING_WEB_MAX_TRANSCRIPT_CHARS` 和 `MEETING_WEB_PORT` 配置上限与端口。
+**再次强调：`python3 -m web.app` 默认 Fake。** 真实模式必须显式 `MEETING_WEB_FAKE=false` 并配置模型环境变量；无 `.env` 时请用 Fake + 内置 Demo。Web 会去除 UTF-8 BOM、把 CRLF/CR 规范为 LF，并按 canonical 文本检查默认 120000 字符上限；可通过 `MEETING_WEB_MAX_TRANSCRIPT_CHARS` 和 `MEETING_WEB_PORT` 配置上限与端口。
 
 30–60 秒录制脚本和本地录屏说明见 [docs/14-m05-demo-recording.md](docs/14-m05-demo-recording.md)。
 

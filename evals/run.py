@@ -28,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--llm-reduce", choices=("on", "off"), default="off", help="V2 是否启用 LLM Reduce，默认 off")
     parser.add_argument("--sentinel", action="store_true", help="运行防过拟合哨兵：改名副本 + fake V2 稳定性检查")
     parser.add_argument("--debug-artifacts", action="store_true", help="评测时为 V2 额外落盘阶段中间产物")
+    parser.add_argument(
+        "--write-tracked-report",
+        action="store_true",
+        help="额外覆盖 tracked 的 evals/REPORT.md；默认只写入 --out 目录",
+    )
     args = parser.parse_args(argv)
 
     case_ids = list(CASES) if args.all or not args.case else [args.case]
@@ -40,10 +45,17 @@ def main(argv: list[str] | None = None) -> int:
         sentinel=args.sentinel,
         debug_artifacts=args.debug_artifacts,
     )
-    report_path = Path("evals") / "REPORT.md"
-    report_path.write_text(render_report(result, fake=args.fake, compare_v1=args.compare_v1), encoding="utf-8")
-    print(f"评测报告已生成：{report_path}")
+    report_text = render_report(result, fake=args.fake, compare_v1=args.compare_v1)
+    out_report = Path(args.out) / "REPORT.md"
+    out_report.parent.mkdir(parents=True, exist_ok=True)
+    out_report.write_text(report_text, encoding="utf-8")
+    print(f"评测报告已生成：{out_report}")
+    if args.write_tracked_report:
+        tracked = Path("evals") / "REPORT.md"
+        tracked.write_text(report_text, encoding="utf-8")
+        print(f"同步 tracked 报告：{tracked}")
     print(_summary_line(result, compare_v1=args.compare_v1))
+    # Soft gate: structural failures already raise; trap/metric thresholds can be extended later.
     return 0
 
 

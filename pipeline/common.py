@@ -224,7 +224,57 @@ def extract_json_loose(text: str) -> Any:
             end = max(cleaned.rfind("}"), cleaned.rfind("]"))
             if end > start:
                 cleaned = cleaned[start : end + 1]
-    return json.loads(cleaned)
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        repaired = _repair_unescaped_inner_quotes(cleaned)
+        if repaired != cleaned:
+            return json.loads(repaired)
+        raise
+
+
+def _repair_unescaped_inner_quotes(text: str) -> str:
+    """Replace bare ASCII quotes inside JSON string values with 「」.
+
+    LLMs (especially Chinese models) often emit:
+      "point": "计划先针对"场景美术师"单一岗位……"
+    which is invalid JSON. Structural closing quotes (followed by , } ] :) are kept.
+    """
+
+    out: list[str] = []
+    index = 0
+    in_string = False
+    inner_open = False
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\" and in_string and index + 1 < length:
+            out.append(char)
+            out.append(text[index + 1])
+            index += 2
+            continue
+        if char == '"':
+            if not in_string:
+                in_string = True
+                inner_open = False
+                out.append(char)
+                index += 1
+                continue
+            look = index + 1
+            while look < length and text[look] in " \t\r\n":
+                look += 1
+            if look >= length or text[look] in ",}]:":
+                in_string = False
+                inner_open = False
+                out.append(char)
+            else:
+                out.append("「" if not inner_open else "」")
+                inner_open = not inner_open
+            index += 1
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
 
 
 def token_estimate(value: Any) -> int:

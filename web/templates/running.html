@@ -6,11 +6,29 @@
   <title>Meeting Minutes Agent - 运行中</title>
   <link rel="stylesheet" href="{{ url_for('static', path='/styles.css') }}">
 </head>
-<body class="app-shell">
+<body class="app-shell is-loading">
   <main class="workspace home-workspace">
     <header class="topbar"><div><p class="eyebrow">LOCAL TECHNICAL PREVIEW</p><h1>Meeting Minutes Agent</h1></div></header>
-    <section class="progress-band"><div class="section-heading"><h2>Agent 运行状态</h2><span>运行中</span></div><ol id="progress-list" class="progress-list"></ol><p id="poll-error" class="error-message" role="alert" hidden></p></section>
+    <section class="progress-band">
+      <div class="loading-banner" aria-busy="true">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <strong>正在处理会议转写并生成纪要…</strong>
+          <p class="muted">Agent 运行中，请稍候。完成后会自动进入结果页。</p>
+        </div>
+      </div>
+      <div class="section-heading"><h2>Agent 运行状态</h2><span id="progress-label">运行中</span></div>
+      <ol id="progress-list" class="progress-list"></ol>
+      <p id="poll-error" class="error-message" role="alert" hidden></p>
+    </section>
   </main>
+  <div id="page-loading" class="page-loading" aria-hidden="false">
+    <div class="page-loading-card" role="status" aria-live="polite" aria-busy="true">
+      <span class="spinner spinner-lg" aria-hidden="true"></span>
+      <strong id="page-loading-title">正在处理会议转写并生成纪要…</strong>
+      <p class="muted">请勿关闭页面</p>
+    </div>
+  </div>
   <script>window.MEETING_RUN = { runId: {{ run.run_id | tojson }}, resultUrl: {{ ('/runs/' ~ run.run_id) | tojson }} };</script>
   <script src="{{ url_for('static', path='/app.js') }}"></script>
 </body>

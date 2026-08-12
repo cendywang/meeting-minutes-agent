@@ -15,6 +15,8 @@ from pipeline.validate import ValidationReport, normalize_and_validate_minutes, 
 
 from .context import ParsedTranscript, analyze_context, parse_transcript
 from .contracts import AgentConfig, AgentRunResult, AgentState, ContextAnalysis, RouteDecision
+from .normalize import normalize_transcript
+from .offline_narrative import enrich_minutes_with_claims
 from .router import build_segmented_route, choose_route
 
 
@@ -75,7 +77,14 @@ class AgentRunner:
 
         try:
             self._transition(trace, AgentState.INGEST, repair_count=repair_count, fake=fake)
-            parsed = parse_transcript(text, source_name=source_name)
+            normalized = normalize_transcript(text, source_name=source_name)
+            artifacts["normalize"] = normalized.as_dict()
+            trace.add(
+                "agent.normalize",
+                fake=fake,
+                extra=normalized.as_dict(),
+            )
+            parsed = parse_transcript(normalized.text, source_name=source_name)
             artifacts["preprocess"] = {"meta": parsed.meta, "utterances": parsed.utterances}
             if not parsed.utterances:
                 return self._failed(trace, route, analysis, repair_count, errors, artifacts, "EMPTY_INPUT", "没有可用会议正文", fake=fake)
@@ -144,7 +153,7 @@ class AgentRunner:
             }
 
             self._transition(trace, AgentState.RECONCILE, repair_count=repair_count, route=route.route, fake=fake)
-            todos, decisions, key_points, reduce_warnings = reconcile(
+            todos, decisions, key_points, reduce_warnings, proposals = reconcile(
                 parsed.meta,
                 participants,
                 todo_candidates,
@@ -165,7 +174,16 @@ class AgentRunner:
                 warnings,
                 unresolved=extraction_unresolved,
             )
+            draft["proposals"] = [
+                {
+                    "conclusion": item.get("conclusion"),
+                    "status": item.get("status") or "proposed",
+                    "evidence": item.get("evidence") or [],
+                }
+                for item in proposals
+            ]
             artifacts["reconciled"] = copy.deepcopy(draft)
+            artifacts["proposals"] = copy.deepcopy(proposals)
 
             self._transition(trace, AgentState.VALIDATE, repair_count=repair_count, route=route.route, validation_pass=1, fake=fake)
             normalized, report = self._validate(draft, parsed)
@@ -207,7 +225,12 @@ class AgentRunner:
                 "route": route.route,
                 "repair_count": repair_count,
                 "context_analysis": _analysis_dict(analysis),
+                "normalize": copy.deepcopy(artifacts.get("normalize") or {}),
             }
+            # Grounded claims + NarrativeMinutes (v2 layer); legacy arrays remain for compat.
+            if "proposals" not in minutes:
+                minutes["proposals"] = copy.deepcopy(artifacts.get("proposals") or [])
+            minutes = enrich_minutes_with_claims(minutes, profile="project_standup")
             artifacts["final_minutes"] = copy.deepcopy(minutes)
             self._transition(trace, terminal, repair_count=repair_count, route=route.route, fake=fake)
             return AgentRunResult(

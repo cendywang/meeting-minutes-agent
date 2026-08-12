@@ -7,7 +7,8 @@
 ## 阅读顺序
 
 README.md → docs/01（为什么）→ docs/02（怎么设计）→ docs/03（数据契约）→
-docs/04（逐模块实现）→ docs/05（怎么评测）→ docs/06（做的顺序）。
+docs/04（逐模块实现）→ docs/05（怎么评测）→ docs/06（做的顺序）→
+docs/16（Grounded Claims / Narrative v2）。
 
 ## 环境准备
 

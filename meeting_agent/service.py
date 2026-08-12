@@ -112,16 +112,31 @@ class AgentService:
         markdown_artifact = export_minutes(result.minutes, "markdown")
         json_path = target_dir / json_artifact.filename
         markdown_path = target_dir / markdown_artifact.filename
-        trace_path = target_dir / f"{result.minutes['meta']['meeting_id']}.trace.jsonl"
+        meeting_id = result.minutes["meta"]["meeting_id"]
+        trace_path = target_dir / f"{meeting_id}.trace.jsonl"
         json_path.write_bytes(json_artifact.content)
         markdown_path.write_bytes(markdown_artifact.content)
         result.trace.write(trace_path)
-        return {"json": json_path, "markdown": markdown_path, "trace": trace_path}
+        try:
+            from pipeline.llm import expire_llm_debug_dumps
+
+            expire_llm_debug_dumps()
+        except Exception:  # noqa: BLE001 - cleanup must not block export
+            pass
+        paths: dict[str, Path] = {"json": json_path, "markdown": markdown_path, "trace": trace_path}
+        narrative_md = result.minutes.get("narrative_markdown")
+        if isinstance(narrative_md, str) and narrative_md.strip():
+            narrative_path = target_dir / f"{meeting_id}.narrative.md"
+            narrative_path.write_text(narrative_md, encoding="utf-8")
+            paths["narrative"] = narrative_path
+        return paths
 
     def write_debug_artifacts(self, result: AgentRunResult, out_dir: str | Path) -> Path:
         meta = result.artifacts.get("preprocess", {}).get("meta")
         meeting_id = (meta or {}).get("meeting_id") or "agent_run"
         debug = DebugArtifacts(out_dir, meeting_id)
+        if "normalize" in result.artifacts:
+            debug.write("00_normalize.json", result.artifacts["normalize"])
         if "preprocess" in result.artifacts:
             debug.write("01_preprocess.json", result.artifacts["preprocess"])
         if "context_analysis" in result.artifacts:

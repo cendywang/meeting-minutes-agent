@@ -34,6 +34,7 @@ AgentState = Literal[
 
 ```text
 INGEST
+  （内嵌 NORMALIZE：detect → 必要时规则 to_canonical → parse_transcript）
   -> ANALYZE_CONTEXT
   -> ROUTE
   -> EXTRACT
@@ -49,6 +50,11 @@ INGEST
 
 任一非终态 -- 无法恢复的运行错误/不变量破坏 ------> FAILED
 ```
+
+`NORMALIZE` **不是**独立 `AgentState` 枚举值：它是 `INGEST` 开头的确定性子步骤（无 LLM），
+避免破坏既有状态序列与 sentinel。检测结果写入 artifacts / `minutes.agent.normalize` 与
+trace `agent.normalize`。已知 ASR 分行格式转为 Canonical；已是 Canonical 则原文不变；
+未识别则带 warning 按无标签文本继续。第一期不做 LLM 格式转换（避免改写正文破坏 evidence）。
 
 `REPAIR` 是可选分支，不是每次运行必经阶段。第二次进入 VALIDATE 后只能选择三个终态，不能返回
 `REPAIR`。不存在 `REPAIR -> REPAIR`、`HUMAN_REVIEW -> REPAIR` 或终态回到运行态的迁移。
@@ -82,7 +88,7 @@ Runner 是该上下文的唯一写入者。工具返回值先通过类型/结构
 
 | 状态 | 固定动作 | 成功退出条件 | 失败或降级 |
 |---|---|---|---|
-| `INGEST` | `parse_transcript`，建立 canonical raw text、line/span | 有可用正文和稳定坐标 | 空、非法编码、不可定位原文 -> `FAILED` |
+| `INGEST` | 先 `normalize_transcript`（规则 detect/convert），再 `parse_transcript`，建立 canonical raw text、line/span | 有可用正文和稳定坐标 | 空、非法编码、不可定位原文 -> `FAILED`；未识别格式不因此失败 |
 | `ANALYZE_CONTEXT` | 分析 token 规模、speaker 标签、日期和上下文质量 | 产生可解释 `ContextAnalysis` | 缺 speaker/date 仅 degraded；estimator 完全失败 -> `FAILED` |
 | `ROUTE` | 按配置阈值选择唯一 route | `full_context` 或 `segmented` 恰好一个 | 非法配置 -> `FAILED` |
 | `EXTRACT` | build roster；按 route 调三个 extractor | 每个 section 有 success/empty/failed 状态 | 单 section 失败记 issue，其他 section 继续 |
@@ -247,8 +253,13 @@ StateEvent = {
 }
 ```
 
-`sequence` 由 Runner 分配，不能用并发 extractor 的完成顺序推断业务顺序。默认 trace 记录 hash、计数、
-route 和 issue code，不落完整原文或 prompt；现有 debug artifacts 继续由 CLI 显式开启。
+`sequence` 由 Runner 分配，不能用并发 extractor 的完成顺序推断业务顺序。默认 trace 对任意
+`extra` 采用 **default-deny**：仅 allowlist 元数据（精确键如 `error_type`/`code`/`state`/`route`/`model`/`format`，见
+`_SAFE_META_KEYS`）可保留明文；**不以** `_code`/`_status`/`_type` 等后缀泛化放行。其余字符串
+与未知嵌套字段一律只留 `*_chars` + `*_sha256`。
+`kind=llm` 另记 token 估算与内容 hash，**不落**完整原文、prompt、`response_message` 或
+`raw_content`。debug artifacts / `LLM_DEBUG_DUMP` 需显式开启，且 dump 同样只写 hash/计数
+（权限 `0600`）。
 
 合法 trace 的末事件只能是 `COMPLETE`、`HUMAN_REVIEW` 或 `FAILED`。独立下载可以有 adapter 日志，
 但不能伪装成 Agent state event。

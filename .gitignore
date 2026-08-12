@@ -23,6 +23,13 @@ dist/
 out/
 *.trace.jsonl
 
+# Real meeting transcripts / summaries (local only; see data/README.md)
+data/*
+!data/README.md
+
+# Accidental LLM debug dumps outside out/
+llm_debug/
+
 # Editor and OS files
 .DS_Store
 .idea/
