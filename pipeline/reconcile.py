@@ -22,7 +22,7 @@ def reconcile(
     fake: bool,
     llm_reduce: bool,
     trace: TraceRecorder | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[str], list[dict[str, Any]]]:
     start = time.perf_counter()
     warnings: list[str] = []
 
@@ -46,9 +46,9 @@ def reconcile(
         )
 
     final_todos = _finalize_todos(meta, participants, _dedupe_todos(todos), utterances, warnings)
-    final_decisions = _finalize_decisions(decisions)
+    final_decisions, proposals = _finalize_decisions(decisions)
     final_key_points = _finalize_key_points(key_points)
-    return final_todos, final_decisions, final_key_points, warnings
+    return final_todos, final_decisions, final_key_points, warnings, proposals
 
 
 def _llm_reduce(
@@ -141,7 +141,7 @@ def _finalize_todos(
     return _dedupe_final_todos(final)
 
 
-def _finalize_decisions(decisions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _finalize_decisions(decisions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     ordered = sorted(decisions, key=lambda item: item.get("order_key") or _first_line_no(item.get("evidence")) or 0)
     finals: list[dict[str, Any]] = []
     pending: list[dict[str, Any]] = []
@@ -157,7 +157,7 @@ def _finalize_decisions(decisions: list[dict[str, Any]]) -> list[dict[str, Any]]
         if "作废" in decision_text and any(word in decision_text for word in ("改用", "改成", "替换")):
             status = "overturn"
         if status == "proposed":
-            pending.append({"conclusion": conclusion, "evidence": evidence})
+            pending.append({"conclusion": conclusion, "evidence": evidence, "status": "proposed"})
             continue
         if status == "overturn":
             superseded = [p["conclusion"] for p in pending]
@@ -167,7 +167,7 @@ def _finalize_decisions(decisions: list[dict[str, Any]]) -> list[dict[str, Any]]
             continue
         finals.append({"conclusion": conclusion, "superseded": [], "evidence": evidence})
 
-    return _dedupe_decisions(finals)
+    return _dedupe_decisions(finals), pending
 
 
 def _finalize_key_points(key_points: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -149,3 +149,11 @@ def llm_call(messages: list[dict], *, model_tier: "small"|"large",
   失败重试 1 次、temperature=0；
 - `--fake` 模式下由规则桩替换（各调用点的桩行为定义见 04 号文档各节）；
 - 每次调用记录：阶段名、模型档、输入/输出 token 估算、耗时（评测报告的成本列）。
+- JSON 解析失败时的 debug dump **默认关闭**；显式 `LLM_DEBUG_DUMP=1` 才落盘，
+  内容脱敏，并由 `LLM_DEBUG_TTL_HOURS`（默认 24）过期。
+
+## 7. 纪要 v2（Grounded Claims / Narrative）
+
+完整契约见 [`docs/16-grounded-claims-narrative.md`](16-grounded-claims-narrative.md)。
+最终 minutes 在保留兼容四数组的同时，可附带 `claims` / `synthesis` / `narrative` /
+`quality.run_status|quality_status|review_status`。
