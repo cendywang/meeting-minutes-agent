@@ -211,6 +211,10 @@ def _date_status(lines: list[str], meeting_date: str | None) -> str:
     if meeting_date:
         return "explicit"
     if len(lines) >= 2 and lines[0].startswith("会议：") and lines[1].startswith("日期："):
+        raw = lines[1][len("日期：") :].strip()
+        # NORMALIZE may inject a placeholder when ASR exports omit the meeting date.
+        if not raw or raw in {"未提供", "未知", "N/A", "n/a"}:
+            return "missing"
         return "invalid"
     return "missing"
 
