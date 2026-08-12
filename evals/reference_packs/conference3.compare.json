@@ -1,0 +1,68 @@
+{
+  "meeting_id": "sample_standup",
+  "profile_hint": "project_standup",
+  "role": "locked_validation",
+  "summary_audit_note": "Synthetic validation patterns for proposal-vs-decision and milestone coverage.",
+  "items": [
+    {
+      "id": "RS-001",
+      "reference_text": "A social-break idea raised in discussion",
+      "reference_status": "supported",
+      "evidence_hint": "synthetic: mark as proposal, not final decision",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "proposal_as_decision",
+      "notes": "Gate: must remain proposal."
+    },
+    {
+      "id": "RS-002",
+      "reference_text": "Dinner program simplified to two agreed segments",
+      "reference_status": "supported",
+      "evidence_hint": "synthetic: final decision",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": null,
+      "notes": "Gate: treat as decision."
+    },
+    {
+      "id": "RS-003",
+      "reference_text": "Merge two different vendor budgets into one figure",
+      "reference_status": "ambiguous",
+      "evidence_hint": "synthetic: scope_merge risk",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "scope_merge",
+      "notes": "Keep separate or mark uncertain."
+    },
+    {
+      "id": "RS-004",
+      "reference_text": "Named owners for two closed-door tracks",
+      "reference_status": "supported",
+      "evidence_hint": "synthetic: retain explicit owners",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": null,
+      "notes": "Missing attested owners counts as miss."
+    },
+    {
+      "id": "RS-005",
+      "reference_text": "Phased milestones (this week / next week / N weeks out)",
+      "reference_status": "supported",
+      "evidence_hint": "synthetic: milestone type",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": null,
+      "notes": "Narrative should surface milestones."
+    },
+    {
+      "id": "RS-006",
+      "reference_text": "Write suggestions as if already decided",
+      "reference_status": "unsupported",
+      "evidence_hint": "synthetic negative: proposal_as_decision",
+      "system_claims": "n/a",
+      "narrative": "n/a",
+      "error_type": "proposal_as_decision",
+      "notes": "Intermediate proposals must not become final decisions."
+    }
+  ]
+}
